@@ -15,7 +15,8 @@ app.js -> /api/nomad/static/<file>   -> $NOMAD_URL/static/<file>
 ```
 
 Routes used: `GET state`, `GET airports?q=`, `POST base {iata}`,
-`POST settings {uk_monthly_gbp}`. The contract is nomad's (its CLAUDE.md).
+`POST settings {uk_monthly_gbp}`, `GET climatology` (once, lazily),
+`GET fares_near?date=` (when a trip date is set). The contract is nomad's (its CLAUDE.md).
 
 ## Gotchas
 
@@ -38,3 +39,18 @@ Routes used: `GET state`, `GET airports?q=`, `POST base {iata}`,
   and `/static/` keep answering for scripts.
 - **Phone.** Under 860px the globe sits on top (44dvh) and the pane follows
   in the page scroll.
+
+## Overlays and the trip date
+
+- The bar above the globe picks what colours it: Cost and Currency fill
+  countries (`setCountries`), Temperature, Comfort and Air shade the sphere
+  from a grid (`setOverlay`). The key sits top left inside the stage.
+- The trip date resolves in `resolveDate`: inside the 7-day forecast it is
+  that day; further out it is that month's climate normals (NASA POWER);
+  air quality has 5 days and says so past that. Fares switch to
+  `fares_near`. Mode and date persist in localStorage `nm-view`.
+- Comfort is the Holiday Climate Index: Urban (nomad's `nomad/hci.py`); the
+  city pane re-derives the four sub-ratings to say why a month scores what
+  it does. Keep the JS tables in step with nomad's.
+- A selected city draws a cost flower on the globe, one petal per ICP
+  category in the pane's order; the pane shows the same as bars.

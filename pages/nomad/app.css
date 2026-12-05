@@ -23,15 +23,54 @@
   display: block; width: var(--sp-8); height: var(--sp-2); border-radius: var(--radius-full);
   background: linear-gradient(to right, var(--chart-3), var(--chart-4) 70%, var(--chart-5));
 }
-.nm-stage-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.nm-stage-wrap { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0; }
 .nm-stage-wrap > .nm-stage { flex: 1 1 auto; }
-.nm-overlay { position: absolute; z-index: 2; top: var(--sp-3); left: var(--sp-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.nm-overlay { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .nm-when { width: auto; }
 .nm-ramp-temp { background: linear-gradient(to right, var(--info-text), var(--ok) 50%, var(--warn) 77%, var(--danger)); }
 .nm-ramp-pound { background: linear-gradient(to right, var(--chart-5), var(--chart-4) 50%, var(--chart-3)); }
-.nm-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--sp-1); margin: calc(-1 * var(--sp-3)) 0 var(--sp-5); }
-.nm-month { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--sp-1) 0; border-radius: var(--radius-sm); }
-.nm-month.is-now { background: var(--surface-2); }
+.nm-key {
+  position: absolute; left: var(--sp-3); top: var(--sp-3); z-index: 1; pointer-events: none;
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3); border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface-1) 85%, transparent);
+  font-size: 0.75rem; line-height: var(--lh-1); color: var(--text-secondary);
+}
+.nm-key-title { color: var(--text-primary); }
+.nm-key .nm-ramp { width: calc(var(--sp-8) * 3); }
+.nm-key-ticks { position: relative; height: 1em; width: calc(var(--sp-8) * 3); }
+.nm-key-ticks > span { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
+.nm-key-ticks > span:first-child { translate: 0 0; }
+.nm-key-ticks > span:last-child { translate: -100% 0; }
+.nm-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--sp-1); margin: 0 0 var(--sp-2); }
+.nm-month {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--sp-1) 0;
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-2);
+  font: inherit; color: var(--text-primary); cursor: pointer;
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+.nm-month:hover { border-color: var(--border); }
+.nm-month.is-now { border-color: var(--text-secondary); }
+.nm-month.is-cold { background: color-mix(in srgb, var(--info-text) 22%, var(--surface-1)); }
+.nm-month.is-cool { background: color-mix(in srgb, var(--info-text) 12%, var(--surface-1)); }
+.nm-month.is-mild { background: color-mix(in srgb, var(--ok) 18%, var(--surface-1)); }
+.nm-month.is-warm { background: color-mix(in srgb, var(--warn) 22%, var(--surface-1)); }
+.nm-month.is-hot { background: color-mix(in srgb, var(--danger) 22%, var(--surface-1)); }
+.nm-month-c { font-size: 0.75rem; line-height: var(--lh-1); }
+.nm-month-c.is-good { color: var(--ok-text); }
+.nm-month-c.is-ok { color: var(--warn-text); }
+.nm-month-c.is-poor { color: var(--danger-text); }
+.nm-why-climate { display: flex; flex-direction: column; gap: var(--sp-1); margin: calc(-1 * var(--sp-3)) 0 var(--sp-3); }
+.nm-why-climate > p { margin: 0 0 var(--sp-1); }
+.nm-part { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 2.75rem; grid-template-areas: "k bar r" ". d d"; column-gap: var(--sp-2); align-items: center; font-size: var(--font-size-ui); line-height: var(--lh-2); }
+.nm-part-k { grid-area: k; color: var(--text-secondary); }
+.nm-part-track { grid-area: bar; position: relative; height: var(--sp-2); border-radius: var(--radius-full); background: var(--surface-2); }
+.nm-part-bar { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-full); transition: width 600ms cubic-bezier(.2,.7,.2,1); }
+.nm-part-bar.is-good { background: var(--ok); }
+.nm-part-bar.is-ok { background: var(--warn); }
+.nm-part-bar.is-poor { background: var(--danger); }
+.nm-part-r { grid-area: r; text-align: right; color: var(--text-primary); }
+.nm-part-d { grid-area: d; }
 .nm-tip {
   position: absolute; pointer-events: none; z-index: 2;
   padding: var(--sp-1) var(--sp-2);
@@ -96,3 +135,24 @@
   .nm-ramp { width: var(--sp-7); }
 }
 .nm-ic { margin-right: var(--sp-1); }
+
+/* category breakdown: bars on a 0-200% track, the UK line at the middle */
+.nm-break { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-4); }
+.nm-break-row { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) 3.5rem; align-items: center; gap: var(--sp-2); font-size: var(--font-size-ui); line-height: var(--lh-2); }
+.nm-break-row.is-all { font-weight: 500; color: var(--text-primary); }
+.nm-break-label { color: var(--text-secondary); }
+.nm-break-row.is-all .nm-break-label { color: var(--text-primary); }
+.nm-break-track { position: relative; height: var(--sp-2); border-radius: var(--radius-full); background: var(--surface-2); }
+.nm-break-bar { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-full); transition: width 600ms cubic-bezier(.2,.7,.2,1); }
+.nm-break-bar.is-cheap { background: var(--chart-3); }
+.nm-break-bar.is-same { background: var(--chart-4); }
+.nm-break-bar.is-dear { background: var(--chart-5); }
+.nm-break-uk { position: absolute; left: 50%; top: calc(-1 * var(--sp-1)); bottom: calc(-1 * var(--sp-1)); width: 1px; background: var(--text-secondary); }
+.nm-break-v { text-align: right; color: var(--text-primary); }
+.nm-break-note { margin: var(--sp-1) 0 0; }
+.nm-why b { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .nm-break-bar { transition: none; } }
+.nm-ramp-comfort { background: linear-gradient(to right, var(--danger), var(--warn) 44%, var(--ok)); }
+.nm-ramp-air { background: linear-gradient(to right, var(--ok), var(--warn) 54%, var(--danger)); }
+.nm-date { display: flex; align-items: center; gap: var(--sp-2); }
+.nm-date .input { width: auto; }

@@ -38,7 +38,16 @@ const deg = (v) => (v == null || !isFinite(v) ? "" : Math.round(v) + "°C");
 /* the pound is "strong" there when it buys 5% or more than a year ago */
 const STRONG = 0.05;
 const strong = (c) => c && c.gbp_change_365d != null && c.gbp_change_365d >= STRONG;
+/* cost now = usual cost (at last year's rate) x the currency effect */
+const usualCost = (c) => (c.cost_vs_uk == null || c.gbp_change_365d == null ? null : c.cost_vs_uk * (1 + c.gbp_change_365d));
+const fxEffect = (c) => (c.gbp_change_365d == null ? null : 1 / (1 + c.gbp_change_365d) - 1);
 const None = ({ children = "No data" }) => html`<span class="nm-none">${children}</span>`;
+/* a cost change: cheaper is good news (ok), dearer is bad */
+function Effect({ v }) {
+  if (v == null || !isFinite(v)) return html`<${None} />`;
+  const cls = v < -0.0005 ? "nm-up" : v > 0.0005 ? "nm-down" : "";
+  return html`<span class=${`num ${cls}`}>${(v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%"}</span>`;
+}
 function Move({ v }) {
   if (v == null || !isFinite(v)) return html`<${None} />`;
   const cls = v > 0.0005 ? "nm-up" : v < -0.0005 ? "nm-down" : "";
@@ -56,43 +65,96 @@ async function post(path, body) {
 
 /* ---- globe ---- */
 let globeLibs = null;
-function loadGlobeLibs() {
-  return (globeLibs ||= loadScript(`${STATIC}/vendor/d3-array.min.js`)
-    .then(() => Promise.all([loadScript(`${STATIC}/vendor/d3-geo.min.js`), loadScript(`${STATIC}/vendor/topojson-client.min.js`)]))
-    .then(() => loadScript(`${STATIC}/app/globe.js`)));
+/* globe.js is nomad's and cached a day: stamp it with nomad's content hash (state.static_v) */
+function loadGlobeLibs(v) {
+  const q = v ? `?v=${v}` : "";
+  return (globeLibs ||= loadScript(`${STATIC}/vendor/d3-array.min.js${q}`)
+    .then(() => Promise.all([loadScript(`${STATIC}/vendor/d3-geo.min.js${q}`), loadScript(`${STATIC}/vendor/topojson-client.min.js${q}`)]))
+    .then(() => loadScript(`${STATIC}/app/globe.js${q}`)));
+}
+
+/* bilinear read of one grid array at a point */
+function sample(g, v, lat, lon) {
+  if (!g || !v) return null;
+  const r = Math.max(0, Math.min(g.rows - 1.0001, (lat - g.lat0) / g.step)), q = ((((lon - g.lon0) / g.step) % g.cols) + g.cols) % g.cols;
+  const r0 = Math.floor(r), c0 = Math.floor(q), c1 = (c0 + 1) % g.cols, r1 = Math.min(g.rows - 1, r0 + 1), fr = r - r0, fc = q - c0;
+  const at = (a, b) => v[a * g.cols + b];
+  if ([at(r0, c0), at(r0, c1), at(r1, c0), at(r1, c1)].some((x) => x == null)) return null;
+  return (at(r0, c0) * (1 - fc) + at(r0, c1) * fc) * (1 - fr) + (at(r1, c0) * (1 - fc) + at(r1, c1) * fc) * fr;
+}
+
+/* a trip date resolves to a forecast day (inside the 7-day grid), else that month's normals;
+   air quality only exists for its 5 forecast days */
+function resolveDate(date, grid, air) {
+  const iso = date || new Date().toISOString().slice(0, 10);
+  const day = grid && grid.days ? grid.days.indexOf(iso) : -1;
+  const airDay = air && air.days ? air.days.indexOf(iso) : -1;
+  const past = !date || iso <= new Date().toISOString().slice(0, 10);
+  return {
+    iso, day: day >= 0 ? day : past ? 0 : null,
+    airDay: airDay >= 0 ? airDay : past ? 0 : null,
+    month: day >= 0 || past ? null : Number(iso.slice(5, 7)) - 1,
+  };
 }
 
 function tempOf(c, view) {
-  if (view.month != null) return c.temp_months ? c.temp_months.max[view.month] : null;
-  const g = view.grid;
-  if (view.day && g && g.max && g.max[view.day]) {
-    const r = Math.max(0, Math.min(g.rows - 1.0001, (c.lat - g.lat0) / g.step)), q = ((((c.lon - g.lon0) / g.step) % g.cols) + g.cols) % g.cols;
-    const r0 = Math.floor(r), c0 = Math.floor(q), c1 = (c0 + 1) % g.cols, r1 = Math.min(g.rows - 1, r0 + 1), fr = r - r0, fc = q - c0, v = g.max[view.day];
-    const at = (a, b) => v[a * g.cols + b];
-    if ([at(r0, c0), at(r0, c1), at(r1, c0), at(r1, c1)].some((x) => x == null)) return null;
-    return (at(r0, c0) * (1 - fc) + at(r0, c1) * fc) * (1 - fr) + (at(r1, c0) * (1 - fc) + at(r1, c1) * fc) * fr;
-  }
-  return c.temp_now ? c.temp_now.max : null;
+  const cl = view.clim && view.clim.cities && view.clim.cities[c.id];
+  if (view.month != null) return cl ? cl.t_max[view.month] : c.temp_months ? c.temp_months.max[view.month] : view.clim ? sample(view.clim, view.clim.t_max[view.month], c.lat, c.lon) : null;
+  return view.grid && view.day != null ? sample(view.grid, view.grid.max[view.day], c.lat, c.lon) : null;
+}
+function comfortOf(c, view) {
+  const cl = view.clim && view.clim.cities && view.clim.cities[c.id];
+  if (view.month != null) return cl ? cl.hci[view.month] : c.temp_months && c.temp_months.hci ? c.temp_months.hci[view.month] : view.clim ? sample(view.clim, view.clim.hci[view.month], c.lat, c.lon) : null;
+  return view.grid && view.grid.hci && view.day != null ? sample(view.grid, view.grid.hci[view.day], c.lat, c.lon) : null;
+}
+function airOf(c, view) {
+  return view.air && view.airDay != null ? sample(view.air, view.air.aqi[view.airDay], c.lat, c.lon) : null;
+}
+const HCI_BANDS = [[90, "Ideal"], [80, "Excellent"], [70, "Very good"], [60, "Good"], [50, "Acceptable"], [40, "Marginal"], [10, "Unacceptable"], [0, "Dangerous"]];
+const hciBand = (v) => (v == null ? "" : HCI_BANDS.find(([f]) => v >= f)[1]);
+/* US EPA AQI categories (airnow.gov/aqi/aqi-basics); the value is
+   Open-Meteo's CAMS us_aqi, here the mean of a day's hourly values, which EPA does not define */
+const AQI_BANDS = [[301, "Hazardous"], [201, "Very unhealthy"], [151, "Unhealthy"], [101, "Unhealthy for sensitive groups"], [51, "Moderate"], [0, "Good"]];
+const aqiBand = (v) => (v == null ? "" : AQI_BANDS.find(([f]) => v >= f)[1]);
+
+const MODES = [["cost", "Cost"], ["pound", "Currency"], ["temp", "Temperature"], ["comfort", "Comfort"], ["air", "Air"]];
+
+/* the overlay control: what colours the globe, and the trip date everything predicts for */
+function OverlayBar({ view, setView }) {
+  return html`<div class="nm-overlay">
+    <div class="g-segmented g-segmented-sm" role="radiogroup" aria-label="Colour the globe by">
+      ${MODES.map(([v, l]) => html`<label key=${v}>
+        <input type="radio" name="nm-overlay" value=${v} checked=${view.mode === v} onChange=${() => setView({ mode: v })} />${l}</label>`)}
+    </div>
+    <label class="nm-date">
+      <span class="nm-k">Trip date</span>
+      <input class="input" type="date" value=${view.date || ""} min=${new Date().toISOString().slice(0, 10)}
+        onChange=${(e) => setView({ date: e.currentTarget.value || null })} />
+    </label>
+    ${view.date && html`<${Button} kind="tertiary" size="sm" onClick=${() => setView({ date: null })}>Today<//>`}
+  </div>`;
 }
 
-/* the overlay control: Cost / Temperature / Pound, and for temperature which day or month */
-function OverlayBar({ view, setView, grid }) {
-  const days = (grid && grid.days) || [];
-  const when = view.month != null ? "m" + view.month : "d" + (view.day || 0);
-  return html`<div class="nm-overlay">
-    <div class="g-segmented g-segmented-sm" role="radiogroup" aria-label="Colour cities by">
-      ${[["cost", "Cost"], ["temp", "Temperature"], ["pound", "Pound"]].map(([v, l]) => html`<label key=${v}>
-        <input type="radio" name="nm-overlay" value=${v} checked=${view.mode === v} onChange=${() => setView({ ...view, mode: v })} />${l}</label>`)}
-    </div>
-    ${view.mode === "temp" && html`<span class="select-wrap"><select class="input select nm-when" aria-label="Temperature for"
-      value=${when} onChange=${(e) => { const v = e.currentTarget.value; setView({ ...view, day: v[0] === "d" ? Number(v.slice(1)) : 0, month: v[0] === "m" ? Number(v.slice(1)) : null }); }}>
-      <optgroup label="Forecast high">
-        ${(days.length ? days : [null]).map((d, i) => html`<option key=${"d" + i} value=${"d" + i}>${i === 0 ? "Today" : shortDay(d)}</option>`)}
-      </optgroup>
-      <optgroup label="Typical high">
-        ${MONTHS.map((m, i) => html`<option key=${"m" + i} value=${"m" + i}>${m}</option>`)}
-      </optgroup>
-    </select></span>`}
+/* the key: a ramp with ticks placed where the globe's colour math puts them */
+const KEYS = {
+  cost: { title: "Living cost against the UK", cls: "nm-ramp", ticks: [[0, "30%"], [63.6, "UK"], [100, "140%"]] },
+  temp: { title: "Daily high", cls: "nm-ramp nm-ramp-temp", ticks: [[0, "-10°"], [22.7, "0°"], [45.5, "10°"], [68.2, "20°"], [90.9, "30°C"]] },
+  pound: { title: "Cost change from the currency in a year", cls: "nm-ramp nm-ramp-pound", ticks: [[0, "+8%"], [50, "0"], [100, "-8%"]], sub: "Dearer to cheaper" },
+  comfort: { title: "Holiday Climate Index: Urban", cls: "nm-ramp nm-ramp-comfort", ticks: [[0, "30"], [44, "50"], [100, "75+"]], sub: "Scott et al. 2016, out of 100" },
+  air: { title: "US Air Quality Index (EPA bands)", cls: "nm-ramp nm-ramp-air", ticks: [[0, "30"], [53.8, "100"], [100, "160+"]], sub: "Daily mean of CAMS hourly forecast" },
+};
+function Key({ view }) {
+  const k = KEYS[view.mode];
+  const when = view.month != null ? `typical for ${MONTHS[view.month]}` : view.date ? shortDay(view.iso) : "today";
+  let title = k.title;
+  if (view.mode === "temp") title = `Daily high, ${when}`;
+  if (view.mode === "comfort") title = `${k.title}, ${when}`;
+  if (view.mode === "air") title = view.airDay == null ? "Air quality: no forecast that far ahead" : `${k.title}, ${view.date ? shortDay(view.iso) : "today"}`;
+  return html`<div class="nm-key" aria-hidden="true">
+    <span class="nm-key-title">${title}</span>
+    <i class=${k.cls}></i>
+    <span class="nm-key-ticks">${k.ticks.map(([at, l]) => html`<span key=${l} style=${`left:${at}%`}>${l}</span>`)}</span>
+    ${k.sub && html`<span>${k.sub}</span>`}
   </div>`;
 }
 
@@ -108,13 +170,14 @@ function Globe({ data, selected, focusOn, onPick, view }) {
 
   useEffect(() => {
     let live = true;
-    loadGlobeLibs().then(() => {
+    loadGlobeLibs(data.static_v).then(() => {
       if (!live || !canvas.current) return;
-      globe.current = window.NomadGlobe(canvas.current, {
-        onPick: (h) => pick.current(h),
-        onHover: (h, x, y) => setTip(h ? { h, x, y } : null),
-      });
-      const geo = (f, set) => fetch(`${STATIC}/vendor/${f}`, { credentials: "same-origin" }).then((r) => r.json()).then(set).catch(() => {});
+      /* nomad ships the globe: an older or broken copy degrades to the lists */
+      if (typeof window.NomadGlobe !== "function") { setFailed(true); return; }
+      const g = window.NomadGlobe(canvas.current, { onPick: (h) => pick.current(h), onHover: (h, x, y) => setTip(h ? { h, x, y } : null) });
+      if (!["setLand", "setBorders", "setData", "select", "focus", "stopIdle"].every((m) => typeof g[m] === "function")) { setFailed(true); return; }
+      globe.current = g;
+      const geo = (f, set) => fetch(`${STATIC}/vendor/${f}${data.static_v ? `?v=${data.static_v}` : ""}`, { credentials: "same-origin" }).then((r) => r.json()).then(set).catch(() => {});
       geo("land-50m.json", globe.current.setLand);
       geo("countries-110m.json", globe.current.setBorders);
       setReady(true);
@@ -125,29 +188,40 @@ function Globe({ data, selected, focusOn, onPick, view }) {
   useEffect(() => {
     if (!ready) return;
     globe.current.setData({ base: data.base, cities: data.cities, deals: data.deals }, { animateArcs: firstData.current || data.animateArcs });
+    if (globe.current.setCountries) globe.current.setCountries(data.countries || {});
     firstData.current = false;
   }, [ready, data]);
   useEffect(() => { if (ready) globe.current.select(selected); }, [ready, selected]);
   useEffect(() => {
-    if (ready && globe.current.setOverlay) globe.current.setOverlay({ mode: view.mode, grid: view.grid, day: view.day || 0, month: view.month });
-  }, [ready, view.mode, view.grid, view.day, view.month]);
+    if (ready && globe.current.setOverlay) globe.current.setOverlay({ mode: view.mode, grid: view.grid, air: view.air, clim: view.clim, day: view.mode === "air" ? view.airDay : view.day, month: view.mode === "air" ? null : view.month });
+  }, [ready, view.mode, view.grid, view.air, view.clim, view.day, view.airDay, view.month]);
   useEffect(() => { if (ready && focusOn) globe.current.focus(focusOn.lon, focusOn.lat); }, [ready, focusOn]);
 
   let label = "";
   if (tip) {
     const it = tip.h.item;
-    const t = tempOf(it, view);
+    const t = tempOf(it, view), cf = comfortOf(it, view), aq = airOf(it, view);
     const pound = it.gbp_change_365d == null ? "no rate history" : `pound ${(it.gbp_change_365d > 0 ? "+" : "") + (it.gbp_change_365d * 100).toFixed(1)}% on a year`;
-    label = tip.h.kind === "city"
-      ? `${plain(it.name)}, ${view.mode === "temp" ? (t == null ? "no temperature" : "high " + deg(t)) : view.mode === "pound" ? pound : it.cost_vs_uk == null ? "no cost data" : pct(it.cost_vs_uk) + " of UK"}`
+    const pc = (v) => (v == null ? "no rate history" : `£1 buys ${(v > 0 ? "+" : "") + (v * 100).toFixed(1)}% on a year`);
+    if (tip.h.kind === "country") {
+      const pt = { ...it, id: null };
+      const fv = view.mode === "temp" ? tempOf(pt, view) : view.mode === "comfort" ? comfortOf(pt, view) : view.mode === "air" ? airOf(pt, view) : null;
+      label = view.mode === "temp" ? `${plain(it.name)}, ${fv == null ? "no data" : "high " + deg(fv)}`
+        : view.mode === "comfort" ? `${plain(it.name)}, ${fv == null ? "no data" : `comfort ${Math.round(fv)}, ${hciBand(fv).toLowerCase()}`}`
+        : view.mode === "air" ? `${plain(it.name)}, ${fv == null ? "no forecast" : `AQI ${Math.round(fv)}, ${aqiBand(fv).toLowerCase()}`}`
+        : !["cost", "pound"].includes(view.mode) ? plain(it.name)
+        : `${plain(it.name)}, ${view.mode === "pound" ? pc(it.d365) : it.cost == null ? "no cost data" : pct(it.cost) + " of UK"}`;
+    } else label = tip.h.kind === "city"
+      ? `${plain(it.name)}, ${view.mode === "temp" ? (t == null ? "no temperature" : "high " + deg(t))
+        : view.mode === "comfort" ? (cf == null ? "no data" : `comfort ${Math.round(cf)}, ${hciBand(cf).toLowerCase()}`)
+        : view.mode === "air" ? (aq == null ? "no forecast" : `AQI ${Math.round(aq)}, ${aqiBand(aq).toLowerCase()}`)
+        : view.mode === "pound" ? pound : it.cost_vs_uk == null ? "no cost data" : pct(it.cost_vs_uk) + " of UK"}`
       : `${plain(it.dest_city)}, ${gbp(it.price_gbp)}`;
   }
   return html`<div class="nm-stage">
     <canvas ref=${canvas} class="nm-globe" role="img" aria-label="Globe of nomad cities and flight deals"></canvas>
     ${failed && html`<div class="nm-stage-note"><${Empty} title="The globe did not load" desc="nomad did not send its globe script. The lists still work." /></div>`}
-    ${view.mode === "temp" ? html`<div class="nm-legend" aria-hidden="true"><span>-10°C</span><i class="nm-ramp nm-ramp-temp"></i><span>34°C</span></div>`
-      : view.mode === "pound" ? html`<div class="nm-legend" aria-hidden="true"><span>Pound weaker</span><i class="nm-ramp nm-ramp-pound"></i><span>Stronger than a year ago</span></div>`
-      : html`<div class="nm-legend" aria-hidden="true"><span>Cheaper than UK</span><i class="nm-ramp"></i><span>Dearer</span></div>`}
+    <${Key} view=${view} />
     ${tip && html`<div class="nm-tip" style=${`left:${tip.x + 12}px;top:${tip.y + 12}px`}>${label}</div>`}
   </div>`;
 }
@@ -204,6 +278,8 @@ function DealRows({ deals, missed, label, onOpen, cityOf = () => null }) {
 const COLS = [
   { id: "name", label: "City", num: false, get: (c) => plain(c.name) },
   { id: "cost", label: "Cost vs UK", num: true, get: (c) => c.cost_vs_uk ?? 99 },
+  { id: "usual", label: "Usually", num: true, get: (c) => usualCost(c) ?? 99 },
+  { id: "fx", label: "From currency", num: true, get: (c) => fxEffect(c) ?? 99 },
   { id: "monthly", label: "Monthly", num: true, get: (c, m) => m(c) ?? 1e9 },
   { id: "d30", label: "£ 30 days", num: true, get: (c) => c.gbp_change_30d ?? -99 },
   { id: "d365", label: "£ 1 year", num: true, get: (c) => c.gbp_change_365d ?? -99 },
@@ -237,6 +313,8 @@ function Costs({ cities, budget, setBudget, monthly, onOpen }) {
         return html`<tr key=${c.id} onClick=${() => onOpen(c)}>
           <td>${plain(c.name)}<span class="nm-k">, ${plain(c.country)}</span></td>
           <td class="r num">${c.cost_vs_uk == null ? html`<${None} />` : pct(c.cost_vs_uk) + " of UK"}</td>
+          <td class="r num">${usualCost(c) == null ? html`<${None} />` : pct(usualCost(c))}</td>
+          <td class="r"><${Effect} v=${fxEffect(c)} /></td>
           <td class="r num">${m == null ? html`<${None} />` : gbp(m, 0)}</td>
           <td class="r"><${Move} v=${c.gbp_change_30d} /></td>
           <td class="r"><${Move} v=${c.gbp_change_365d} /></td>
@@ -249,23 +327,106 @@ function Costs({ cities, budget, setBudget, monthly, onOpen }) {
 /* ---- detail ---- */
 const Stat = ({ k, children }) => html`<div class="card nm-stat"><span class="nm-k">${k}</span><span class="nm-v num">${children}</span></div>`;
 
+/* why is it cheap: the usual price level, or the currency this year */
+function Why({ c }) {
+  const u = usualCost(c), e = fxEffect(c);
+  if (c.cost_vs_uk == null) return null;
+  if (u == null || e == null) return html`<p class="nm-d-sub">No year of rate history for ${plain(c.ccy || "this currency")}, so the currency's part can't be split out.</p>`;
+  const big = Math.abs(e) >= 0.05;
+  const dir = e < 0 ? "cheaper" : "dearer";
+  return html`<p class="nm-d-sub nm-why">
+    Usually <b class="num">${pct(u)}</b> of UK prices at last year's rate. The ${plain(c.ccy)} ${e < 0 ? "has weakened" : "has strengthened"} against the pound, which makes it${" "}<b class=${`num ${e < 0 ? "nm-up" : "nm-down"}`}>${Math.abs(e * 100).toFixed(1)}% ${dir}</b> than a year ago.
+    ${big ? (e < 0 ? " That is the currency, not the usual price level: an opportunity while it lasts." : " The currency is working against you here.") : " Most of the price is the usual price level, not the currency."}
+  </p>`;
+}
+
+/* HCI:Urban sub-ratings, Scott et al. 2016 Tables 3-6 (the same tables as nomad/hci.py) */
+const ET = (t, rh) => t - 0.4 * (t - 10) * (1 - rh / 100);
+function rateTC(et) { const e = Math.round(et); return e >= 39 ? 0 : e >= 37 ? 2 : e >= 35 ? 4 : e >= 33 ? 5 : e >= 31 ? 6 : e >= 29 ? 7 : e >= 27 ? 8 : e === 26 ? 9 : e >= 23 ? 10 : e >= 20 ? 9 : e >= 18 ? 7 : e >= 15 ? 6 : e >= 11 ? 5 : e >= 7 ? 4 : e >= 0 ? 3 : e >= -5 ? 2 : 1; }
+function rateA(c) { c = Math.round(c); return c === 0 ? 8 : c <= 10 ? 9 : c <= 20 ? 10 : c <= 30 ? 9 : c <= 40 ? 8 : c <= 50 ? 7 : c <= 60 ? 6 : c <= 70 ? 5 : c <= 80 ? 4 : c <= 90 ? 3 : c <= 99 ? 2 : 1; }
+function rateP(mm) { return mm <= 0 ? 10 : mm < 3 ? 9 : mm < 6 ? 8 : mm < 9 ? 5 : mm <= 12 ? 2 : mm <= 25 ? 0 : -1; }
+function rateW(k) { k = Math.round(k); return k === 0 ? 8 : k <= 9 ? 10 : k <= 19 ? 9 : k <= 29 ? 8 : k <= 39 ? 6 : k <= 49 ? 3 : k <= 70 ? 0 : -10; }
+
+/* temperature tint for the month strip, the globe's own stops */
+const tempTint = (t) => (t == null ? "" : t < 0 ? "is-cold" : t < 12 ? "is-cool" : t < 24 ? "is-mild" : t < 30 ? "is-warm" : "is-hot");
+const comfortTint = (v) => (v == null ? "" : v >= 70 ? "is-good" : v >= 50 ? "is-ok" : "is-poor");
+
+function Climate({ c, view, setMonth }) {
+  const cl = view.clim && view.clim.cities && view.clim.cities[c.id];
+  const aq = airOf(c, view);
+  const m = view.month != null ? view.month : (view.date ? Number(view.iso.slice(5, 7)) - 1 : new Date().getMonth());
+  const fc = view.month == null;    /* a forecast day is in range */
+  const t = fc ? tempOf(c, view) : cl ? cl.t_max[m] : tempOf(c, view);
+  const cf = fc ? comfortOf(c, view) : cl ? cl.hci[m] : comfortOf(c, view);
+  const when = fc ? (view.date ? shortDay(view.iso) : "today") : `typical ${MONTHS[m]}`;
+  const parts = cl && cl.t_max[m] != null ? [
+    ["Thermal comfort", rateTC(ET(cl.t_max[m], cl.rh[m])), 4, `high ${deg(cl.t_max[m])}, humidity ${cl.rh[m]}%, feels ${deg(ET(cl.t_max[m], cl.rh[m]))}`],
+    ["Sky", rateA(cl.cloud[m]), 2, `${cl.cloud[m]}% cloud`],
+    ["Rain", rateP(cl.rain[m]), 3, `${cl.rain[m]} mm a day`],
+    ["Wind", rateW(cl.wind[m]), 1, `${cl.wind[m]} km/h`],
+  ] : null;
+  return html`
+    <div class="nm-stats">
+      <${Stat} k=${`High, ${when}`}>${t == null ? "No data" : deg(t)}<//>
+      <${Stat} k=${`Comfort, ${when}`}>${cf == null ? "No data" : `${Math.round(cf)}, ${hciBand(cf)}`}<//>
+      <${Stat} k=${view.airDay == null ? "Air quality" : `Air quality, ${view.date ? shortDay(view.iso) : "today"}`}>${aq == null ? (view.airDay == null ? "No forecast that far ahead" : "No data") : `AQI ${Math.round(aq)}, ${aqiBand(aq)}`}<//>
+    </div>
+    ${parts && html`<div class="nm-why-climate">
+      <p class="nm-k">Why ${MONTHS[m]} rates ${cl.hci[m]} (${hciBand(cl.hci[m]).toLowerCase()}): Holiday Climate Index: Urban (Scott et al. 2016), 4 × thermal + 2 × sky + 3 × rain + wind, each out of 10.</p>
+      ${parts.map(([k, r, w, d]) => html`<div key=${k} class="nm-part">
+        <span class="nm-part-k">${k}</span>
+        <span class="nm-part-track" aria-hidden="true"><i class=${"nm-part-bar " + (r >= 8 ? "is-good" : r >= 5 ? "is-ok" : "is-poor")} style=${`width:${Math.max(0, r) * 10}%`}></i></span>
+        <span class="num nm-part-r">${r}/10</span>
+        <span class="nm-k nm-part-d">${d}</span>
+      </div>`)}
+    </div>`}
+    ${(cl || c.temp_months) && html`<div class="nm-months" role="group" aria-label="Climate by month: typical daily high and comfort">
+      ${MONTHS.map((mm, i) => {
+        const hi = cl ? cl.t_max[i] : c.temp_months.max[i];
+        const h = cl ? cl.hci[i] : c.temp_months.hci && c.temp_months.hci[i];
+        return html`<button type="button" key=${mm} class=${`nm-month ${tempTint(hi)}${i === m ? " is-now" : ""}`} onClick=${() => setMonth(i)}
+          aria-pressed=${i === m ? "true" : "false"} title=${`${mm}: high ${deg(hi)}, comfort ${h ?? "unknown"}`}>
+          <span class="nm-k">${mm.slice(0, 3)}</span><span class="num">${deg(hi)}</span>
+          ${h != null && html`<span class=${`nm-month-c num ${comfortTint(h)}`}>${h}</span>`}
+        </button>`;
+      })}
+    </div>`}
+    <p class="nm-k nm-break-note">Months: NASA POWER climate 2001–2020, typical high and comfort score. Click one to set the trip date to it.</p>`;
+}
+
+/* category prices against the UK average, the same petals the globe draws round the city */
+function Breakdown({ c, monthly }) {
+  const cats = c.categories;
+  if (!cats) return null;
+  const rows = [{ id: "all", label: "Everything", vs_uk: c.cost_vs_uk }, ...cats];
+  const max = 2;
+  return html`<div class="nm-break" role="table" aria-label="Prices against the UK average by category">
+    ${rows.map((k) => {
+      const w = Math.min(max, k.vs_uk) / max * 100;
+      const cls = k.vs_uk < 0.95 ? "is-cheap" : k.vs_uk > 1.05 ? "is-dear" : "is-same";
+      return html`<div key=${k.id} class=${"nm-break-row" + (k.id === "all" ? " is-all" : "")} role="row">
+        <span class="nm-break-label" role="cell">${k.label}</span>
+        <span class="nm-break-track" role="cell" aria-hidden="true"><i class=${"nm-break-bar " + cls} style=${`width:${w}%`}></i><i class="nm-break-uk"></i></span>
+        <span class="nm-break-v num" role="cell">${pct(k.vs_uk)}</span>
+      </div>`;
+    })}
+    <p class="nm-k nm-break-note">Against the UK average (100%), by the World Bank's 2021 price survey (ICP) scaled to today's rate. National figures, so a capital runs dearer than shown.</p>
+  </div>`;
+}
+
 function CityStats({ c, monthly }) {
   const m = monthly(c);
-  return html`<div class="nm-stats">
+  return html`<${Why} c=${c} /><${Breakdown} c=${c} monthly=${monthly} /><div class="nm-stats">
     <${Stat} k="Cost vs UK">${c.cost_vs_uk == null ? "No data" : pct(c.cost_vs_uk) + " of UK"}<//>
     <${Stat} k="Monthly for your budget">${m == null ? "No data" : gbp(m, 0)}<//>
     <${Stat} k=${`Rate, ${plain(c.ccy)} per £`}>${c.per_gbp == null ? "No data" : Number(c.per_gbp).toLocaleString("en-GB", { maximumFractionDigits: c.per_gbp < 10 ? 3 : 1 })}<//>
     <${Stat} k="Pound over 30 days"><${Move} v=${c.gbp_change_30d} /><//>
     <${Stat} k="Pound over 1 year"><${Move} v=${c.gbp_change_365d} /><//>
-    <${Stat} k="High today">${c.temp_now ? `${deg(c.temp_now.max)}, low ${deg(c.temp_now.min)}` : "No data"}<//>
   </div>
-  ${c.temp_months && html`<div class="nm-months" aria-label="Typical daily high by month">
-    ${MONTHS.map((m, i) => html`<div key=${m} class=${"nm-month" + (i === new Date().getMonth() ? " is-now" : "")}>
-      <span class="nm-k">${m.slice(0, 3)}</span><span class="num">${deg(c.temp_months.max[i])}</span></div>`)}
-  </div>`}`;
+`;
 }
 
-function Detail({ cur, data, monthly, onOpenDeal, onBack }) {
+function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth }) {
   if (cur.kind === "city") {
     const c = cur.item;
     const fares = data.deals.filter((d) => d.dest === c.iata || d.dest_city === c.name).sort((a, b) => a.price_gbp - b.price_gbp);
@@ -275,7 +436,9 @@ function Detail({ cur, data, monthly, onOpenDeal, onBack }) {
       <h2 class="nm-d-title">${plain(c.name)}</h2>
       <p class="nm-d-sub">${plain(c.country_name || c.country)}</p>
       <${CityStats} c=${c} monthly=${monthly} />
-      <h3 class="nm-d-section">Cheapest fares from ${data.base ? plain(data.base.city) : "your base"}</h3>
+      <h3 class="nm-d-section">Weather and air</h3>
+      <${Climate} c=${c} view=${view} setMonth=${setMonth} />
+      <h3 class="nm-d-section">Cheapest fares from ${data.base ? plain(data.base.city) : "your base"}${view.date ? ` around ${shortDay(view.date)}` : ""}</h3>
       ${fares.length ? html`<${DealRows} deals=${fares} label="Fares" onOpen=${onOpenDeal} />`
         : best ? html`<p class="nm-d-sub"><span class="num">${gbp(best.price_gbp)}</span> from ${plain(best.origin)} on ${day(best.depart)}, ${SOURCE[best.source] || plain(best.source)}.</p>`
         : html`<p class="nm-d-sub">No fares found to ${plain(c.name)} yet.</p>`}
@@ -362,7 +525,11 @@ function Nomad({ state }) {
   const [picking, setPicking] = useState(false);
   const [animate, setAnimate] = useState(false);
   const [viewRaw, setViewRaw] = useState(() => { try { return JSON.parse(localStorage.getItem("nm-view")) || {}; } catch { return {}; } });
-  const setView = (v) => { setViewRaw(v); try { localStorage.setItem("nm-view", JSON.stringify({ mode: v.mode, month: v.month })); } catch {} };
+  const setView = (patch) => setViewRaw((cur) => {
+    const v = { ...cur, ...patch };
+    try { localStorage.setItem("nm-view", JSON.stringify({ mode: v.mode, date: v.date })); } catch {}
+    return v;
+  });
   const saveT = useRef(0);
   const pane = useRef(null);
 
@@ -370,7 +537,31 @@ function Nomad({ state }) {
     ...raw, cities: raw.cities || [], deals: raw.deals || [], missed: raw.missed || [], settings: raw.settings || {}, animateArcs: animate,
   }), [raw]);
   const grid = raw.climate && raw.climate.grid;
-  const view = useMemo(() => ({ mode: viewRaw.mode || "cost", day: viewRaw.day || 0, month: viewRaw.month ?? null, grid }), [viewRaw, grid]);
+  const air = raw.climate && raw.climate.air;
+  const [clim, setClim] = useState(null);
+  useEffect(() => {
+    fetch("/api/nomad/climatology", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then(setClim, () => {});
+  }, []);
+  /* a month click: the 15th of its next occurrence (this month means today) */
+  const setMonth = (i) => {
+    const now = new Date();
+    if (i === now.getMonth()) { setView({ date: null }); return; }
+    const y = now.getFullYear() + (i < now.getMonth() ? 1 : 0);
+    setView({ date: `${y}-${String(i + 1).padStart(2, "0")}-15` });
+  };
+  const today = new Date().toISOString().slice(0, 10);
+  const tripDate = viewRaw.date && viewRaw.date > today ? viewRaw.date : null;
+  const view = useMemo(() => ({ mode: MODES.some(([m]) => m === viewRaw.mode) ? viewRaw.mode : "cost", date: tripDate, ...resolveDate(tripDate, grid, air), grid, air, clim }), [viewRaw.mode, tripDate, grid, air, clim]);
+  /* fares near the trip date replace the "cheapest any time" fare */
+  const [near, setNear] = useState(null);
+  useEffect(() => {
+    if (!tripDate) { setNear(null); return; }
+    let live = true;
+    fetch(`/api/nomad/fares_near?date=${tripDate}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j) => live && setNear(j), () => live && setNear(null));
+    return () => { live = false; };
+  }, [tripDate]);
+  const shown = useMemo(() => (!near ? data : { ...data, cities: data.cities.map((c) => ({ ...c, best_fare: near.cities[c.id] || null })) }), [data, near]);
+
   const cityOf = useCallback((d) => data.cities.find((x) => x.iata === d.dest) || data.cities.find((x) => x.name === d.dest_city), [data.cities]);
   const ukBudget = Number(budget) > 0 ? Number(budget) : data.settings.uk_monthly_gbp || 0;
   const monthly = useCallback((c) => (c.cost_vs_uk == null ? null : c.cost_vs_uk * ukBudget), [ukBudget]);
@@ -405,7 +596,7 @@ function Nomad({ state }) {
     if (item) { setCur({ kind: h.kind, id: h.id, item }); setFocusOn({ lon: item.lon, lat: item.lat }); }
   }, [data]);
   /* keep the open item current across refreshes */
-  const live = cur && ((cur.kind === "city" ? data.cities : data.deals.concat(data.missed)).find((x) => x.id === cur.id) || cur.item);
+  const live = cur && ((cur.kind === "city" ? shown.cities : data.deals.concat(data.missed)).find((x) => x.id === cur.id) || cur.item);
   const selected = useMemo(() => (cur ? { kind: cur.kind, id: cur.id } : null), [cur && cur.kind, cur && cur.id]);
 
   const b = data.base;
@@ -430,11 +621,11 @@ function Nomad({ state }) {
     ${picking && html`<${BaseSearch} base=${b} onPicked=${changed} onClose=${() => setPicking(false)} />`}
     <div class="nm-app">
       <div class="nm-stage-wrap">
-        <${OverlayBar} view=${view} setView=${setView} grid=${grid} />
+        <${OverlayBar} view=${view} setView=${setView} />
         <${Globe} data=${data} selected=${selected} focusOn=${focusOn} onPick=${onPick} view=${view} />
       </div>
       <aside class="card nm-pane" ref=${pane}>
-        ${live && html`<${Detail} cur=${{ ...cur, item: live }} data=${data} monthly=${monthly} onOpenDeal=${(d) => open("deal", d)} onBack=${() => setCur(null)} />`}
+        ${live && html`<${Detail} cur=${{ ...cur, item: live }} data=${shown} view=${view} setMonth=${setMonth} monthly=${monthly} onOpenDeal=${(d) => open("deal", d)} onBack=${() => setCur(null)} />`}
         <div class="nm-lists" hidden=${!!live}>
           <${Tabs} tabs=${TABS} value=${tab} onChange=${setTab} />
           <div class="nm-panel" id="nm-p-deals" role="tabpanel" aria-labelledby="nm-t-deals" hidden=${tab !== "deals"}>
@@ -446,7 +637,7 @@ function Nomad({ state }) {
               : html`<${Empty} title="No missed deals" desc="Deals that sell out or end show here." />`}
           </div>
           <div class="nm-panel" id="nm-p-costs" role="tabpanel" aria-labelledby="nm-t-costs" hidden=${tab !== "costs"}>
-            <${Costs} cities=${data.cities} budget=${budget} setBudget=${setBudget} monthly=${monthly} onOpen=${(c) => open("city", c)} />
+            <${Costs} cities=${shown.cities} tripDate=${tripDate} budget=${budget} setBudget=${setBudget} monthly=${monthly} onOpen=${(c) => open("city", c)} />
           </div>
         </div>
       </aside>
