@@ -1,0 +1,12 @@
+{
+  "title": "Nomad",
+  "slug": "nomad",
+  "description": "Nomad cities by living cost against the pound, and cheap flights from your base, on a globe.",
+  "nav": false,
+  "tabs": "life",
+  "tab_label": "Nomad",
+  "nav_icon": "globe-hemisphere-west",
+  "order": 12,
+  "gsys": true,
+  "tile_note": "Living costs and flight deals on a globe."
+}

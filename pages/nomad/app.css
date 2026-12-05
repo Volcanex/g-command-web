@@ -1,0 +1,98 @@
+/* Nomad. Alias tokens only (g-design); no margin on top-level blocks, the page stack spaces them. */
+
+/* desktop: the globe is the main area, the tabs pane sits beside it, both fill the viewport below the head */
+.nm-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(28rem, 44%);
+  gap: var(--sp-4);
+  height: calc(100dvh - var(--h-5) - var(--h-5) - var(--sp-8));
+  min-height: 30rem;
+}
+.nm-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--radius-card); background: var(--bg); }
+.nm-globe { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.nm-globe.is-dragging { cursor: grabbing; }
+.nm-globe.is-hot { cursor: pointer; }
+.nm-stage-note { position: absolute; inset: 0; display: grid; place-items: center; }
+.nm-legend {
+  position: absolute; left: var(--sp-3); bottom: var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-2);
+  font-size: 0.75rem; line-height: var(--lh-1); color: var(--text-secondary);
+  pointer-events: none;
+}
+.nm-ramp {
+  display: block; width: var(--sp-8); height: var(--sp-2); border-radius: var(--radius-full);
+  background: linear-gradient(to right, var(--chart-3), var(--chart-4) 70%, var(--chart-5));
+}
+.nm-stage-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.nm-stage-wrap > .nm-stage { flex: 1 1 auto; }
+.nm-overlay { position: absolute; z-index: 2; top: var(--sp-3); left: var(--sp-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.nm-when { width: auto; }
+.nm-ramp-temp { background: linear-gradient(to right, var(--info-text), var(--ok) 50%, var(--warn) 77%, var(--danger)); }
+.nm-ramp-pound { background: linear-gradient(to right, var(--chart-5), var(--chart-4) 50%, var(--chart-3)); }
+.nm-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--sp-1); margin: calc(-1 * var(--sp-3)) 0 var(--sp-5); }
+.nm-month { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--sp-1) 0; border-radius: var(--radius-sm); }
+.nm-month.is-now { background: var(--surface-2); }
+.nm-tip {
+  position: absolute; pointer-events: none; z-index: 2;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2); box-shadow: var(--shadow-overlay); color: var(--text-primary);
+  font-size: 0.75rem; line-height: var(--lh-1); white-space: nowrap;
+}
+
+.nm-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0; overflow-y: auto; }
+.nm-lists { display: flex; flex-direction: column; min-height: 0; }
+.nm-lists[hidden], .nm-panel[hidden] { display: none; }
+.nm-lists > .tabs { flex: none; position: sticky; top: 0; z-index: 1; padding: var(--sp-2) var(--sp-3) 0; background: var(--surface-1); }
+.nm-panel { padding: var(--sp-2) var(--sp-3) var(--sp-4); }
+
+/* deal rows: one table, two cells, so phones never scroll sideways */
+.nm-rows { width: 100%; }
+.nm-rows tbody tr, .nm-costs tbody tr { cursor: pointer; }
+.nm-rows td { vertical-align: top; padding-top: var(--sp-2); padding-bottom: calc(var(--sp-2) - 1px); }
+.nm-rows tr:last-child td { padding-bottom: var(--sp-2); }
+.nm-rows td.r { white-space: nowrap; }
+.nm-row-main { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.nm-row-title { font-weight: 500; line-height: var(--lh-2); color: var(--text-primary); }
+.nm-row-meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-3); row-gap: var(--sp-1); color: var(--text-secondary); font-size: 0.75rem; line-height: var(--lh-1); }
+.nm-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); }
+.nm-price { font-weight: 500; line-height: var(--lh-2); color: var(--text-primary); }
+.nm-below { color: var(--ok-text); font-size: 0.75rem; line-height: var(--lh-1); }
+.nm-rows a.btn, .nm-d-actions a.btn { text-decoration: none; }
+
+.nm-budget { padding: var(--sp-2) 0 var(--sp-3); }
+.nm-budget .input { width: calc(var(--sp-8) + var(--sp-7)); }
+.nm-costs td, .nm-costs th { white-space: nowrap; }
+.nm-k { color: var(--text-secondary); font-size: 0.75rem; line-height: var(--lh-1); }
+.nm-up { color: var(--ok-text); }
+.nm-down { color: var(--danger-text); }
+.nm-none { color: var(--text-placeholder); }
+
+.nm-detail { padding: var(--sp-2) var(--sp-4) var(--sp-4); }
+.nm-detail-head { display: flex; align-items: center; margin-left: calc(-1 * var(--sp-2)); padding-bottom: var(--sp-2); }
+.nm-d-title { font-size: 1.25rem; line-height: var(--lh-4); font-weight: 600; margin: 0; color: var(--text-primary); }
+.nm-d-sub { color: var(--text-secondary); font-size: var(--font-size-ui); line-height: var(--lh-2); margin: 0 0 var(--sp-4); }
+.nm-stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-bottom: var(--sp-5); }
+.nm-stat { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3); }
+.nm-stat .nm-v { font-weight: 500; line-height: var(--lh-3); color: var(--text-primary); }
+.nm-d-section { font-size: var(--font-size-ui); line-height: var(--lh-2); font-weight: 600; margin: 0 0 var(--sp-2); color: var(--text-primary); }
+.nm-d-actions { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-5); }
+.nm-d-actions:empty { display: none; }
+
+/* change base */
+.nm-base-card { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 32rem; }
+.nm-options { display: flex; flex-direction: column; max-height: 16rem; overflow-y: auto; }
+.nm-options .menu-item { width: 100%; text-align: left; }
+.nm-opt-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nm-opt-meta { color: var(--text-secondary); }
+.nm-base-foot { display: flex; justify-content: flex-end; }
+
+/* phones: globe on top, the tabs below, the page scrolls */
+@media (max-width: 860px) {
+  .nm-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44dvh auto; height: auto; min-height: 0; }
+  .nm-pane { overflow: visible; }
+  .nm-lists > .tabs { position: static; }
+  .nm-legend { top: auto; bottom: var(--sp-3); left: var(--sp-3); right: auto; }
+  .nm-ramp { width: var(--sp-7); }
+}
+.nm-ic { margin-right: var(--sp-1); }
