@@ -1,0 +1,12 @@
+{
+  "title": "Plans",
+  "slug": "plans",
+  "description": "Nomad's saved trip plans, every trip incl. those agents make, ranked by cost.",
+  "nav": false,
+  "tabs": "life",
+  "tab_label": "Plans",
+  "nav_icon": "path",
+  "order": 13,
+  "gsys": true,
+  "tile_note": "Saved trips: request, ranked plans, route map."
+}

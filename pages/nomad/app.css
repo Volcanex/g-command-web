@@ -176,3 +176,12 @@
 .nm-party-row .field { margin: 0; }
 .nm-party-foot { justify-content: space-between; align-items: center; }
 .nm-party-end { display: flex; gap: var(--sp-2); }
+/* base town: its airports, each tickable */
+.nm-base-airports { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-4) 0 0; padding: 0; border: 0; max-height: 40vh; overflow: auto; }
+.nm-base-airports legend { padding: 0; margin-bottom: var(--sp-2); }
+.nm-base-ap { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--font-size-ui); line-height: var(--lh-2); cursor: pointer; }
+/* FlixBus key: arc weights */
+.nm-line { display: inline-block; width: 18px; height: 0; border-top: 1px solid var(--chart-3); vertical-align: middle; }
+.nm-line-1 { opacity: 0.45; }
+.nm-line-2 { border-top-width: 1.5px; opacity: 0.65; }
+.nm-line-3 { border-top-width: 2px; }

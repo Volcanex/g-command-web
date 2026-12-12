@@ -147,6 +147,31 @@ async function layerFor(name) {
   for (const r of Array.isArray(rows) ? rows : []) { const k = r && (r.iso2 || r.dest); if (typeof k === "string" && k.length === 2) byIso[k] = r; }
   return { name, byIso, count: Object.keys(byIso).length };
 }
+/* FlixBus: the network at FLIX_MIN+ departures a week as arcs (globe setFlix), a city's full list on click */
+const FLIX_MIN = 14;
+const flixCities = (raw) => raw.cities.features.map((f, i) => ({ i, id: f.id, name: f.properties.name, iso2: f.properties.iso2,
+  stations: f.properties.stations, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }));
+async function flixFor() {
+  const raw = await getJson("/api/nomad/layers/flixbus?min_weekly=" + FLIX_MIN);
+  const routes = new Set(raw.pairs.map(([a, b]) => (a < b ? a + ":" + b : b + ":" + a))).size;
+  return { name: "flixbus", raw, cities: flixCities(raw), pairs: raw.pairs, routes, minWeekly: FLIX_MIN, byIso: {} };
+}
+/* both directions of each pair touching city c, busiest first */
+function flixPairs(cities, pairs, c) {
+  const out = new Map();
+  for (const [a, b, minutes, weekly] of pairs) {
+    if (a !== c.i && b !== c.i) continue;
+    const o = cities[a === c.i ? b : a];
+    const e = out.get(o.id) || { other: o, out: null, back: null };
+    if (a === c.i) e.out = { minutes, weekly }; else e.back = { minutes, weekly };
+    out.set(o.id, e);
+  }
+  return [...out.values()].sort((x, y) => (y.out || y.back).weekly - (x.out || x.back).weekly);
+}
+const hm = (m) => (m == null ? "" : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}`);
+const inTwoWeeks = () => new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
+const flixLink = (a, b, date) => `/api/nomad/flixbus/link?src=${encodeURIComponent(a)}&dst=${encodeURIComponent(b)}&date=${date || inTwoWeeks()}`;
+
 function layerFill(d, iso) {
   return (id) => {
     const e = d.byIso[iso[id]];
@@ -253,6 +278,12 @@ function swatch(k) {
   return a === 1 ? `background:${c}` : `background:color-mix(in srgb, ${c} ${a * 100}%, var(--border-subtle))`;
 }
 function LayerKey({ name, layer }) {
+  if (name === "flixbus") return html`<div class="nm-key" aria-hidden="true">
+    <span class="nm-key-title">${LAYER_TITLE.flixbus}, departures a week</span>
+    ${!layer ? html`<span>Loading</span>` : layer.failed ? html`<span>Did not load. It tries again on the next refresh.</span>` : html`
+      ${[[1, `${layer.minWeekly}+`], [2, "28+"], [3, "84+"]].map(([k, l]) => html`<span key=${l} class="nm-lk"><i class=${`nm-line nm-line-${k}`}></i>${l}</span>`)}
+      <span>${layer.cities.length} cities, ${layer.routes} routes. Hover a city for its links</span>`}
+  </div>`;
   const items = name === "visa" ? VISA.map((v) => [v[2], v[1]]) : name === "fcdo" ? FCDO.map((v) => [v[2], v[1]])
     : layer && layer.count ? [["cheap", "Countries with data"]] : [];
   const sub = !layer ? "Loading" : layer.failed ? "Did not load. It tries again on the next refresh." : name === "fcdo" ? "Click a country for its GOV.UK page"
@@ -279,7 +310,7 @@ function Key({ view, layer }) {
   </div>`;
 }
 
-function Globe({ data, selected, focusOn, onPick, view, layer, party }) {
+function Globe({ data, selected, focusOn, onPick, view, layer, party, places }) {
   const canvas = useRef(null);
   const globe = useRef(null);
   const pick = useRef(onPick);
@@ -331,10 +362,16 @@ function Globe({ data, selected, focusOn, onPick, view, layer, party }) {
     globe.current.setOverlay({ mode: view.mode, fill: null, grid: view.grid, air: view.air, clim: view.clim, day: view.mode === "air" ? view.airDay : view.day, month: view.mode === "air" ? null : view.month });
   }, [ready, view.mode, view.grid, view.air, view.clim, view.day, view.airDay, view.month, layer, data.iso_numeric]);
   useEffect(() => { if (ready && focusOn) globe.current.focus(focusOn.lon, focusOn.lat); }, [ready, focusOn]);
+  /* towns with scheduled flights, faded in by zoom (globe.js decides which show) */
+  useEffect(() => { if (ready && places && globe.current.setPlaces) globe.current.setPlaces(places, data.cities); }, [ready, places, data.cities]);
+  useEffect(() => {
+    if (!ready || !globe.current.setFlix) return;
+    globe.current.setFlix(view.mode === "layer:flixbus" && layer && layer.raw ? layer.raw : null);
+  }, [ready, view.mode, layer]);
 
   let label = "";
   let extra = [];
-  if (tip && view.mode.startsWith("layer:") && tip.h.kind !== "bar") {
+  if (tip && view.mode.startsWith("layer:") && !["bar", "flix"].includes(tip.h.kind)) {
     const it = tip.h.item;
     const iso2 = tip.h.kind === "country" ? (data.iso_numeric || {})[tip.h.id] : it.country;
     extra = layerTip(layer, iso2, party);
@@ -345,7 +382,15 @@ function Globe({ data, selected, focusOn, onPick, view, layer, party }) {
     const t = bar ? null : tempOf(it, view), cf = bar ? null : comfortOf(it, view), aq = bar ? null : airOf(it, view);
     const pound = it.gbp_change_365d == null ? "no rate history" : `pound ${(it.gbp_change_365d > 0 ? "+" : "") + (it.gbp_change_365d * 100).toFixed(1)}% on a year`;
     const pc = (v) => (v == null ? "no rate history" : `£1 buys ${(v > 0 ? "+" : "") + (v * 100).toFixed(1)}% on a year`);
-    if (tip.h.kind === "country") {
+    if (tip.h.kind === "place") {
+      label = `${plain(it.name)}, ${plain(it.country_name || it.country)}`;
+      extra = [`Airports: ${it.airports.map(plain).join(", ")}`, "Click for stays and to make it your base", ...extra];
+    } else if (tip.h.kind === "flix") {
+      const rows = layer && layer.cities ? flixPairs(layer.cities, layer.pairs, it) : [];
+      label = `${plain(it.name)}, ${rows.length} direct ${rows.length === 1 ? "city" : "cities"} at ${FLIX_MIN}+ a week`;
+      extra = [...rows.slice(0, 6).map((r) => { const e = r.out || r.back; return `${plain(r.other.name)}, ${hm(e.minutes)}, ${Math.round(e.weekly)} a week`; }),
+        "Click for every connection and FlixBus links"];
+    } else if (tip.h.kind === "country") {
       const pt = { ...it, id: null };
       const fv = view.mode === "temp" ? tempOf(pt, view) : view.mode === "comfort" ? comfortOf(pt, view) : view.mode === "air" ? airOf(pt, view) : null;
       label = view.mode === "temp" ? `${plain(it.name)}, ${fv == null ? "no data" : "high " + deg(fv)}`
@@ -572,7 +617,54 @@ function CityStats({ c, monthly }) {
 `;
 }
 
-function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth, adults }) {
+/* every direct FlixBus service from one city, loaded on open */
+function FlixRows({ c, date }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setRows(null);
+    getJson(`/api/nomad/layers/flixbus?min_weekly=1&city=${encodeURIComponent(c.id)}`).then((d) => {
+      if (!live) return;
+      const cs = d.cities.features.map((f, i) => ({ i, id: f.id, name: f.properties.name }));
+      const me = cs.find((x) => x.id === c.id);
+      setRows(me ? flixPairs(cs, d.pairs, me) : []);
+    }, () => live && setRows("failed"));
+    return () => { live = false; };
+  }, [c.id]);
+  if (rows === null) return html`<p class="nm-d-sub">Loading connections</p>`;
+  if (rows === "failed") return html`<p class="nm-d-sub">Connections did not load. Try again in a minute.</p>`;
+  if (!rows.length) return html`<p class="nm-d-sub">No direct services found.</p>`;
+  const dir = (e, a, b) => e && html`<span class="nm-row-meta"><span>${plain(a)} to ${plain(b)}</span><span class="num">${hm(e.minutes)}</span>
+    <span class="num">${Math.round(e.weekly)} a week</span><a class="nm-check" href=${flixLink(a, b, date)} target="_blank" rel="noopener">Check on FlixBus</a></span>`;
+  return html`<table class="table nm-rows" aria-label="FlixBus connections"><tbody>
+    ${rows.map((r) => html`<tr key=${r.other.id}><td><div class="nm-row-main"><span class="nm-row-title">${plain(r.other.name)}</span>
+      ${dir(r.out, c.name, r.other.name)}${dir(r.back, r.other.name, c.name)}</div></td></tr>`)}
+  </tbody></table>`;
+}
+
+function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth, adults, onBasePlace }) {
+  const back = html`<div class="nm-detail-head"><${Button} kind="tertiary" size="sm" onClick=${onBack}><i class="ph ph-arrow-left nm-ic" aria-hidden="true"></i>Back to list<//></div>`;
+  if (cur.kind === "place") {
+    const p = cur.item;
+    const isBase = data.base_place && data.base_place.id === p.id;
+    return html`<section class="nm-detail">${back}
+      <h2 class="nm-d-title">${plain(p.name)}</h2>
+      <p class="nm-d-sub">${plain(p.country_name || p.country)}, scheduled flights from ${p.airports.map(plain).join(", ")}</p>
+      <p class="nm-d-sub">No living-cost or fare data is held for this town; the links below search live.</p>
+      <${StayBlock} city=${p.name} country=${p.country_name || p.country} fare=${null} adults=${adults} />
+      <div class="nm-d-actions">${isBase ? html`<span class="nm-d-sub">This is your base.</span>`
+        : html`<${Button} kind="secondary" size="sm" onClick=${() => onBasePlace(p)}>Make ${plain(p.name)} my base<//>`}</div>
+    </section>`;
+  }
+  if (cur.kind === "flix") {
+    const c = cur.item;
+    const cn = (data.country_names || {})[c.iso2] || c.iso2;
+    return html`<section class="nm-detail">${back}
+      <h2 class="nm-d-title">${plain(c.name)} by FlixBus</h2>
+      <p class="nm-d-sub">${plain(cn)}, ${c.stations} ${c.stations === 1 ? "station" : "stations"}. Direct services from the FlixBus timetable, departures a week averaged over four weeks.</p>
+      <${FlixRows} c=${c} date=${view.date} />
+    </section>`;
+  }
   if (cur.kind === "city") {
     const c = cur.item;
     const fares = data.deals.filter((d) => d.dest === c.iata || d.dest_city === c.name).sort((a, b) => a.price_gbp - b.price_gbp);
@@ -620,7 +712,27 @@ function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth, adults
 }
 
 /* ---- base search ---- */
-function BaseSearch({ base, onPicked, onClose }) {
+function BaseAirports({ bp, onPicked }) {
+  const [busy, setBusy] = useState(false);
+  const change = async (e) => {
+    const airports = [...e.currentTarget.querySelectorAll("input:checked")].map((i) => i.value);
+    if (!airports.length) { e.target.checked = true; toast({ kind: "warn", title: "One airport is the minimum", desc: "Keep at least one airport ticked." }); return; }
+    setBusy(true);
+    try {
+      await post("/api/nomad/base", { place: bp.id, radius_km: bp.radius_km, airports });
+      toast({ kind: "ok", title: `Base airports: ${airports.join(", ")}`, desc: "Fares from the base's airports arrive over the next few minutes." });
+      onPicked();
+    } catch { toast({ kind: "danger", title: "Airports not saved", desc: "The server did not answer. Try again in a minute." }); }
+    finally { setBusy(false); }
+  };
+  return html`<fieldset class="nm-base-airports" onChange=${change} disabled=${busy}>
+    <legend class="label">Airports for ${plain(bp.name)}, within ${Math.round(bp.radius_km)} km</legend>
+    ${bp.airports.map((a) => html`<label key=${a.iata} class="nm-base-ap"><input class="checkbox" type="checkbox" value=${a.iata} checked=${!!a.on} />
+      <span><b>${plain(a.iata)}</b> ${plain(a.name)}<span class="nm-k">, ${a.km} km</span></span></label>`)}
+  </fieldset>`;
+}
+
+function BaseSearch({ base, basePlace, onPicked, onClose }) {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState("");
@@ -631,35 +743,40 @@ function BaseSearch({ base, onPicked, onClose }) {
     if (term.length < 2) { setRows(null); return; }
     let live = true;
     const t = setTimeout(() => {
-      fetch("/api/nomad/airports?q=" + encodeURIComponent(term), { credentials: "same-origin" })
+      fetch("/api/nomad/airports?places=1&q=" + encodeURIComponent(term), { credentials: "same-origin" })
         .then((r) => (r.ok ? r.json() : []))
         .then((r) => live && setRows(Array.isArray(r) ? r : []), () => live && setRows([]));
     }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q]);
+  const keyOf = (a) => (a.kind === "place" ? "place:" + a.id : a.iata);
   const choose = async (a) => {
-    if (base && a.iata === base.iata) { onClose(); return; }
-    setBusy(a.iata);
+    const place = a.kind === "place";
+    if (place ? basePlace && basePlace.id === a.id : base && !basePlace && a.iata === base.iata) { onClose(); return; }
+    setBusy(keyOf(a));
     try {
-      await post("/api/nomad/base", { iata: a.iata });
-      toast({ kind: "ok", title: `Base changed to ${plain(a.iata)}`, desc: "Fares from the new base arrive over the next few minutes." });
+      await post("/api/nomad/base", place ? { place: a.id } : { iata: a.iata });
+      toast({ kind: "ok", title: `Base changed to ${plain(place ? a.name : a.iata)}`, desc: "Fares from the new base arrive over the next few minutes." });
       onPicked();
     } catch {
-      toast({ kind: "danger", title: "Base not changed", desc: "The server did not accept that airport. Try another one." });
+      toast({ kind: "danger", title: "Base not changed", desc: "The server did not accept that base. Try another one." });
     } finally { setBusy(""); }
   };
   return html`<div class="card nm-base-card" onKeyDown=${(e) => e.key === "Escape" && onClose()}>
-    <${Field} label="New base airport" id="nm-base-q" hint="Fares for a new base arrive over the next few minutes.">
+    <${Field} label="New base: a town or an airport" id="nm-base-q" hint="A town covers every airport with scheduled flights within 100 km. Fares for a new base arrive over the next few minutes.">
       <input class="input" id="nm-base-q" ref=${input} placeholder="Search by city, airport or code" autocomplete="off"
         value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
     <//>
     ${rows && (rows.length
       ? html`<div class="nm-options" role="listbox" aria-label="Airports">
-          ${rows.map((a) => html`<button key=${a.iata} type="button" role="option" aria-selected="false" class="menu-item" disabled=${!!busy} onClick=${() => choose(a)}>
-            <span class="nm-opt-text">${plain(a.city)}, ${plain(a.name)}</span><span class="nm-opt-meta num">${busy === a.iata ? "Saving" : plain(a.iata)}</span>
+          ${rows.map((a) => html`<button key=${keyOf(a)} type="button" role="option" aria-selected="false" class="menu-item" disabled=${!!busy} onClick=${() => choose(a)}>
+            ${a.kind === "place"
+              ? html`<span class="nm-opt-text">${plain(a.name)}, ${plain(a.country_name)}</span><span class="nm-opt-meta num">${busy === keyOf(a) ? "Saving" : a.airports.slice(0, 3).map(plain).join(" ") + (a.airports.length > 3 ? " +" : "")}</span>`
+              : html`<span class="nm-opt-text">${plain(a.city)}, ${plain(a.name)}</span><span class="nm-opt-meta num">${busy === keyOf(a) ? "Saving" : plain(a.iata)}</span>`}
           </button>`)}
         </div>`
-      : html`<p class="nm-d-sub">No airports match.</p>`)}
+      : html`<p class="nm-d-sub">No towns or airports match.</p>`)}
+    ${basePlace && html`<${BaseAirports} bp=${basePlace} onPicked=${onPicked} />`}
     <div class="nm-base-foot"><${Button} kind="tertiary" size="sm" onClick=${onClose}>Close<//></div>
   </div>`;
 }
@@ -763,7 +880,7 @@ function Nomad({ state }) {
     const name = view.mode.slice(6);
     let live = true;
     setLayer(null);
-    (name === "visa" ? visaFor(party) : layerFor(name)).then((d) => live && setLayer(d), () => live && setLayer({ name, byIso: {}, failed: true }));
+    (name === "visa" ? visaFor(party) : name === "flixbus" ? flixFor() : layerFor(name)).then((d) => live && setLayer(d), () => live && setLayer({ name, byIso: {}, failed: true }));
     return () => { live = false; };
   }, [view.mode, partyKey, raw]);
   /* fares near the trip date replace the "cheapest any time" fare */
@@ -776,6 +893,14 @@ function Nomad({ state }) {
   }, [tripDate]);
   const shown = useMemo(() => (!near ? data : { ...data, cities: data.cities.map((c) => ({ ...c, best_fare: near.cities[c.id] || null })) }), [data, near]);
 
+  /* every town with scheduled flights, compact rows from /api/nomad/places */
+  const [places, setPlaces] = useState(null);
+  useEffect(() => {
+    getJson("/api/nomad/places").then((d) => {
+      const names = raw.country_names || {};
+      setPlaces(d.places.map((r) => { const p = Object.fromEntries(d.fields.map((f, i) => [f, r[i]])); p.country_name = names[p.country] || p.country; return p; }));
+    }, () => {});
+  }, []);
   const cityOf = useCallback((d) => data.cities.find((x) => x.iata === d.dest) || data.cities.find((x) => x.name === d.dest_city), [data.cities]);
   const ukBudget = Number(budget) > 0 ? Number(budget) : data.settings.uk_monthly_gbp || 0;
   const monthly = useCallback((c) => (c.cost_vs_uk == null ? null : c.cost_vs_uk * ukBudget), [ukBudget]);
@@ -805,18 +930,27 @@ function Nomad({ state }) {
     if (pane.current) pane.current.scrollTop = 0;
   };
   const onPick = useCallback((h) => {
-    const list = h.kind === "city" ? data.cities : data.deals.concat(data.missed);
+    const list = h.kind === "city" ? data.cities : h.kind === "deal" ? data.deals.concat(data.missed) : [];
     const item = list.find((x) => x.id === h.id) || h.item;
     if (item) { setCur({ kind: h.kind, id: h.id, item }); setFocusOn({ lon: item.lon, lat: item.lat }); }
   }, [data]);
   /* keep the open item current across refreshes */
-  const live = cur && ((cur.kind === "city" ? shown.cities : data.deals.concat(data.missed)).find((x) => x.id === cur.id) || cur.item);
+  const live = cur && ((cur.kind === "city" ? shown.cities : cur.kind === "deal" ? data.deals.concat(data.missed) : []).find((x) => x.id === cur.id) || cur.item);
   const selected = useMemo(() => (cur ? { kind: cur.kind, id: cur.id } : null), [cur && cur.kind, cur && cur.id]);
 
   const b = data.base;
+  const bp = data.base_place;
+  const onBasePlace = async (p) => {
+    try {
+      await post("/api/nomad/base", { place: p.id });
+      toast({ kind: "ok", title: `Base changed to ${plain(p.name)}`, desc: "Fares from the base's airports arrive over the next few minutes." });
+      changed();
+    } catch { toast({ kind: "danger", title: "Base not changed", desc: "The server did not accept that town. Try another one." }); }
+  };
   const u = data.updated || {};
   const stamp = [u.fares, u.fx, u.ppp].filter(Boolean).sort().pop();
-  const sub = `Base ${b ? `${plain(b.city)}, ${plain(b.iata)}` : "not set"}. ${partyLabel(party).replace(/^./, (c) => c.toUpperCase())}. ${stamp ? "Updated " + ago(stamp) + "." : "Not updated yet."}`;
+  const baseText = bp ? `${plain(bp.name)}, ${bp.airports.filter((a) => a.on).map((a) => plain(a.iata)).join(" ")}` : b ? `${plain(b.city)}, ${plain(b.iata)}` : "not set";
+  const sub = `Base ${baseText}. ${partyLabel(party).replace(/^./, (c) => c.toUpperCase())}. ${stamp ? "Updated " + ago(stamp) + "." : "Not updated yet."}`;
   const deals = useMemo(() => data.deals.slice().sort((a, c) => (c.score || 0) - (a.score || 0)), [data.deals]);
   const missed = useMemo(() => data.missed.slice().sort((a, c) => String(c.gone_at).localeCompare(String(a.gone_at))), [data.missed]);
 
@@ -826,22 +960,26 @@ function Nomad({ state }) {
     setAnimate(true);
     state.reload();
   };
-  useEffect(() => { if (animate && b) { setFocusOn({ lon: b.lon, lat: b.lat }); setAnimate(false); } }, [b && b.iata]);
+  useEffect(() => {
+    const f = bp || b;
+    if (animate && f) { setFocusOn({ lon: f.lon, lat: f.lat }); setAnimate(false); }
+  }, [b && b.iata, bp && bp.id, bp && bp.airports.map((a) => a.on).join()]);
 
   return html`
     <${PageHead} title="Nomad" sub=${sub}>
+      <a class="btn btn-secondary btn-sm" href="/plans"><i class="ph ph-path nm-ic" aria-hidden="true"></i>Plans</a>
       <${Button} kind="secondary" size="sm" onClick=${() => setPicking((p) => !p)} aria-expanded=${picking ? "true" : "false"}><i class="ph ph-airplane-takeoff nm-ic" aria-hidden="true"></i>Change base<//>
       <${Button} kind="secondary" size="sm" onClick=${() => { setEditParty((p) => !p); setPicking(false); }} aria-expanded=${editParty ? "true" : "false"}><i class="ph ph-users nm-ic" aria-hidden="true"></i>Edit travellers<//>
     <//>
-    ${picking && html`<${BaseSearch} base=${b} onPicked=${changed} onClose=${() => setPicking(false)} />`}
+    ${picking && html`<${BaseSearch} base=${b} basePlace=${bp} onPicked=${changed} onClose=${() => setPicking(false)} />`}
     ${editParty && html`<${TravellersEdit} party=${party} onSaved=${(t) => { setPartySaved(t); setEditParty(false); }} onClose=${() => setEditParty(false)} />`}
     <div class="nm-app">
       <div class="nm-stage-wrap">
         <${OverlayBar} view=${view} setView=${setView} layers=${layers || []} />
-        <${Globe} data=${data} selected=${selected} focusOn=${focusOn} onPick=${onPick} view=${view} layer=${layer} party=${party} />
+        <${Globe} data=${data} selected=${selected} focusOn=${focusOn} onPick=${onPick} view=${view} layer=${layer} party=${party} places=${places} />
       </div>
       <aside class="card nm-pane" ref=${pane}>
-        ${live && html`<${Detail} cur=${{ ...cur, item: live }} data=${shown} view=${view} setMonth=${setMonth} monthly=${monthly} adults=${adults} onOpenDeal=${(d) => open("deal", d)} onBack=${() => setCur(null)} />`}
+        ${live && html`<${Detail} cur=${{ ...cur, item: live }} data=${shown} view=${view} setMonth=${setMonth} monthly=${monthly} adults=${adults} onBasePlace=${onBasePlace} onOpenDeal=${(d) => open("deal", d)} onBack=${() => setCur(null)} />`}
         <div class="nm-lists" hidden=${!!live}>
           <${Tabs} tabs=${TABS} value=${tab} onChange=${setTab} />
           <div class="nm-panel" id="nm-p-deals" role="tabpanel" aria-labelledby="nm-t-deals" hidden=${tab !== "deals"}>

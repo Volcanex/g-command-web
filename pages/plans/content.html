@@ -1,0 +1,25 @@
+<!-- nomad's Plans page drawn here: nomad's own plans.js and plans.css through the /api/nomad proxy
+     (pages/plans/CLAUDE.md). The shim maps its root paths onto the proxy before it loads. -->
+<link rel="stylesheet" href="/api/nomad/static/app/plans.css">
+<p class="pl-command-nav"><a class="btn btn-tertiary btn-sm" href="/nomad"><i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i> Globe</a></p>
+<div class="pl-app pl-command" id="main" aria-live="polite"></div>
+<noscript><p class="page-sub">Plans needs JavaScript.</p></noscript>
+<script>
+(function () {
+  /* plans.js names nomad's own paths; send them through this site's proxy */
+  var MAP = [["/api/trips", "/api/nomad/trips"], ["/static/", "/api/nomad/static/"]];
+  var f = window.fetch.bind(window);
+  window.fetch = function (u, o) {
+    if (typeof u === "string") for (var i = 0; i < MAP.length; i++) if (u.indexOf(MAP[i][0]) === 0) { u = MAP[i][1] + u.slice(MAP[i][0].length); break; }
+    return f(u, o);
+  };
+})();
+</script>
+<style>
+  .pl-command-nav { margin: 0; }
+  .pl-command .pl-page { padding-left: 0; padding-right: 0; }
+</style>
+<script src="/api/nomad/static/vendor/d3-array.min.js" defer></script>
+<script src="/api/nomad/static/vendor/d3-geo.min.js" defer></script>
+<script src="/api/nomad/static/vendor/topojson-client.min.js" defer></script>
+<script src="/api/nomad/static/app/plans.js" defer></script>

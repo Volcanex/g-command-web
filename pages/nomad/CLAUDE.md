@@ -24,7 +24,7 @@ The contract is nomad's (its CLAUDE.md).
 
 ## Gotchas
 
-- **The cookie is signed in server-side.** `api.py` checks `cookie_ok`
+- **The credential is added server-side.** `api.py` checks `cookie_ok`
   first, then sends nomad's admin cookie (`NOMAD_COOKIE_VALUE`, from
   `/etc/g-secrets/nomad-admin.env` via the `zz-nomad.conf` drop-in) on the
   upstream call. The value never reaches the browser. Without it every call
@@ -79,3 +79,26 @@ The contract is nomad's (its CLAUDE.md).
   Airbnb) come from nomad's `links.js` (`window.NomadLinks`), sized for
   the party. Deal rows show quiet flight links; the detail shows buttons
   for the flight and for stays.
+
+## Places, FlixBus, base towns and Plans
+
+- **Towns with scheduled flights.** `GET places` (compact `fields` + rows)
+  goes to globe.js `setPlaces(list, cities)`; the globe fades them in by
+  zoom and spacing. A town click opens stays links and "Make <town> my
+  base" (`POST base {place}`).
+- **FlixBus.** The FlixBus layer loads `layers/flixbus?min_weekly=14` and
+  draws it with globe.js `setFlix(raw)` (arcs by weekly departures; `null`
+  clears it on any other view). A city click loads its full list
+  (`city=`, `min_weekly=1`); each direction links through
+  `flixbus/link?src&dst&date` (nomad 302s to the FlixBus shop; the proxy
+  passes the redirect through). Keep the pair logic in step with nomad's
+  `nomad.js` (`flixPairs`).
+- **Base as a town.** Change base searches `airports?places=1`; a town is
+  `POST base {place}`, and while the base is a town the card lists its
+  airports to tick (`{place, radius_km, airports}`). `state.base_place`
+  names it in the header.
+- **Plans.** `/plans` is nomad's Plans page (see `pages/plans/CLAUDE.md`),
+  linked from the page head.
+- **Upstream auth is one helper.** `_upstream_auth()` in `api.py`: nomad's
+  service Bearer token when `NOMAD_TOKEN` is set (add it to
+  `/etc/g-secrets/nomad-admin.env` and restart), else the admin cookie.
