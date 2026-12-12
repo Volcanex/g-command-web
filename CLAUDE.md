@@ -25,6 +25,7 @@ name and the `gcommand` compat symlink on h keep the old name.
 - `/research/<area>`: the Research group, one page per research area (the thesis on charters with its status, open problems, candidate charters and reports from the private `g-research-data` folder, the making ladder paper and its claims against live g-levels gates, ANS thesis, literature, runs and atlas, the dissertation's results, chapters, tables and charts), read from the sibling checkouts on each request through `pages/research/api.py`. Areas are entries in `pages/research/areas.json`. See `pages/research/CLAUDE.md`.
 - `/browser`: g-browser (the always-on logged-in Chrome on this host) to watch and drive: the noVNC live view (inline, full screen or its own tab), status, mode switch, profile and bandwidth, restart, re-seed from a profile export and the activity feed. It replaces g-browser's own panel: `browser.gabrielpenman.com` 301s its pages here. `pages/browser/api.py` proxies g-browser's panel API and its `/vnc/` socket, adding g-browser's admin cookie server-side, so the visitor needs only this site's gate and a paired app drives it with its device token. The secret comes from `/etc/g-secrets/gbrowser-admin.env` via the `zz-gbrowser.conf` drop-in. nginx needs the `location /api/browser/vnc/websockify` upgrade block, since `location /` sends no Upgrade header.
 - `/wages`: g-wages' ledger editor (clients, the week grid of hours, earned, paid in, expenses and work-log, the day editor, invoice period, mark and issued list, report and hours basis), a Work entry beside Hours. `pages/wages/api.py` proxies `/api/wages/*` to g-wages' `/api/ledger/*` on loopback behind this site's gate; g-wages keeps its process and data. `wages.gabrielpenman.com` 301s here. See `pages/wages/CLAUDE.md`.
+- `/nomad`: nomad (nomad cities on a globe coloured by living cost against the pound, cheap-flight arcs from the base, Deals, Missed and Living costs tabs, change base and the UK monthly budget), a Life tab. `pages/nomad/api.py` proxies `/api/nomad/*` to nomad's `/api/nomad/*` on loopback behind this site's gate, adding nomad's admin cookie server-side, and `/api/nomad/static/*` to its static files, so globe.js loads from nomad. Also travellers (party passports, saved to nomad), the layers nomad serves at `/api/layers` (visa, UK FCDO, FlixBus) and Check on links from nomad's `links.js`. nomad keeps its process and data, and `nomad.gabrielpenman.com` is its own page, not a redirect here. See `pages/nomad/CLAUDE.md`.
 - `/studio`: g-studio itself, run in this page with no iframe. `pages/studio/content.html` imports `<STUDIO_ORIGIN>/static/mount.js` from the studio's origin and mounts it in the content area; the studio's API, events and sockets stay on its origin with its own session cookie (same site, so it travels). Nothing of the studio is bundled here. Deep links are `/studio#/site/<pid>/<section>`: the studio owns the hash. `STUDIO_ORIGIN` comes from `.env` like `PUBLIC_HOST`, unset the page says Studio is not set up, and the studio must list this origin in its `GS_EMBED_ORIGINS` (g-studio contracts.md "Embedding").
 - `/alerts`: the ntfy alert spine (`/api/alerts`, `core/api/alerts.py`) as a list, newest first, the last 12 hours, under System. The old native app's Alerts screen, for the thin iPhone shell, which draws the web. Each row opens the page the alert routes to.
 - `/runners`: the g-runner device fleet (devices online or stale, the queue, recent results with runner page rAF frame times and posted values), read live through `core/api/runners.py`, which holds the g-runner token server-side. Read only, refreshes every 5 s while visible.
@@ -68,11 +69,12 @@ Served on `127.0.0.1:$PORT` (default 8089), fronted by nginx. Deployed via the `
 | `pages/hours/CLAUDE.md` | hours |
 | `pages/jobs/CLAUDE.md` | Jobs |
 | `pages/levels/CLAUDE.md` | levels |
+| `pages/nomad/CLAUDE.md` | nomad |
 | `pages/research/CLAUDE.md` | Research |
 | `pages/resell/CLAUDE.md` | resell |
 | `pages/sessions/CLAUDE.md` | sessions: the terminal page |
 | `pages/upload/CLAUDE.md` | upload |
 | `pages/wages/CLAUDE.md` | wages |
 
-_Auto-compiled 2026-11-07 14:15 UTC, 16 doc(s) found._
+_Auto-compiled 2026-11-27 16:00 UTC, 17 doc(s) found._
 <!-- DOCS:END -->

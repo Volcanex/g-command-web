@@ -4,7 +4,7 @@ The /nomad page is nomad drawn here (living costs against the pound and flight
 deals on a globe). nomad keeps its own process, collectors and data (unit
 `nomad`, port 8186 on this host); this router forwards `/api/nomad/<path>` to
 its `/api/nomad/<path>` over loopback (and `/api/nomad/static/<file>` to its
-`/static/<file>`, so the globe script, d3 and the coastlines load same-origin
+`/static/<file>`, and `/api/nomad/layers[/<name>]` to its `/api/layers[/<name>]`, so the globe script, d3 and the coastlines load same-origin
 from the one copy nomad ships) behind this site gate, signing in for
 the visitor with nomad admin cookie server-side, so the value never reaches
 the client and a paired app needs only this site token.
@@ -52,7 +52,12 @@ async def forward(path: str, request: Request):
         headers["content-type"] = ctype
     try:
         async with httpx.AsyncClient(timeout=30, cookies=_cookies()) as c:
-            target = f"{_base()}/{path}" if path.startswith("static/") else f"{_base()}/api/nomad/{path}"
+            if path.startswith("static/"):
+                target = f"{_base()}/{path}"
+            elif path == "layers" or path.startswith("layers/"):
+                target = f"{_base()}/api/{path}"  # nomad's /api/layers (visa, fcdo, ...)
+            else:
+                target = f"{_base()}/api/nomad/{path}"
             up = await c.request(request.method, target,
                                  params=dict(request.query_params),
                                  content=await request.body(), headers=headers)

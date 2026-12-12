@@ -72,6 +72,109 @@ function loadGlobeLibs(v) {
     .then(() => Promise.all([loadScript(`${STATIC}/vendor/d3-geo.min.js${q}`), loadScript(`${STATIC}/vendor/topojson-client.min.js${q}`)]))
     .then(() => loadScript(`${STATIC}/app/globe.js${q}`)));
 }
+/* links.js is nomad's too (window.NomadLinks): the same "Check on" URLs as nomad's own page */
+let linkLib = null;
+const loadLinks = (v) => (linkLib ||= loadScript(`${STATIC}/app/links.js${v ? `?v=${v}` : ""}`).catch(() => { linkLib = null; }));
+
+/* ---- travellers and "Check on" links ---- */
+const DEFAULT_PARTY = [{ name: "Traveller 1", passports: ["GB"] }];
+const partyOf = (settings) => (settings && Array.isArray(settings.travellers) && settings.travellers.length ? settings.travellers : DEFAULT_PARTY);
+function partyLabel(t) {
+  const codes = [...new Set(t.flatMap((p) => p.passports || []))].join(", ");
+  return `${t.length} ${t.length === 1 ? "traveller" : "travellers"}, ${codes}`;
+}
+function linkSet(kind, input) {
+  const L = window.NomadLinks;
+  if (!L) return [];
+  try { return L[kind](input); } catch { return []; }
+}
+function Checks({ links, small }) {
+  if (!links.length) return null;
+  return links.map((l) => html`<a key=${l.label} class=${small ? "nm-check" : "btn btn-secondary btn-sm"} href=${l.url} target="_blank" rel="noopener">${l.label}</a>`);
+}
+const flightLinks = (origin, dest, depart, back, adults) => linkSet("flights", { from: origin, to: dest, date: depart, back, adults });
+function StayBlock({ city, country, fare, adults }) {
+  const inn = fare && fare.return ? fare.depart : null, out = fare && fare.return ? fare.return : null;
+  const links = linkSet("stays", { city: plain(city), country: plain(country), checkin: inn, checkout: out, adults });
+  if (!links.length) return null;
+  return html`<h3 class="nm-d-section">Check stays in ${plain(city)}</h3>
+    <p class="nm-d-sub">${inn ? `${shortDay(inn)} to ${shortDay(out)}` : "Any dates"}, ${adults} ${adults === 1 ? "adult" : "adults"}</p>
+    <div class="nm-checks"><${Checks} links=${links} /></div>`;
+}
+
+/* ---- layers from nomad's /api/layers: visa and UK FCDO have their own colours, any other fills the countries it names ---- */
+const LAYER_LABEL = { visa: "Visa", fcdo: "UK FCDO", flixbus: "FlixBus" };
+const LAYER_TITLE = { visa: "Visa for your party", fcdo: "UK FCDO travel advice", flixbus: "FlixBus" };
+const layerLabel = (n) => LAYER_LABEL[n] || plain(n).replace(/^./, (c) => c.toUpperCase());
+const SW = { deal: "--chart-1", cheap: "--chart-3", mid: "--chart-4", dear: "--chart-5", green: "--chart-6", mild: "--ok", warm: "--warn", hot: "--danger", muted: "--text-secondary" };
+const VISA = [
+  ["home", "Home country", "deal"], ["visa_free", "Visa free", "mild"], ["voa", "Visa on arrival", "cheap"],
+  ["eta", "ETA", "green"], ["evisa", "eVisa", "warm"], ["visa_required", "Visa needed", "hot"], ["no_admission", "No admission", "dear"],
+];
+const VISA_RANK = Object.fromEntries(VISA.map((v, i) => [v[0], i]));
+const VISA_INFO = Object.fromEntries(VISA.map((v) => [v[0], { label: v[1], key: v[2] }]));
+const FCDO = [
+  ["none", "No advice against travel", "mild"],
+  ["essential_parts", "Against all but essential travel to parts", "warm"],
+  ["all_parts", "Against all travel to parts", "hot"],
+  ["essential_whole", "Against all but essential travel", ["dear", 0.6]],
+  ["all_whole", "Against all travel", "dear"],
+];
+const FCDO_INFO = Object.fromEntries(FCDO.map((v) => [v[0], { label: v[1], key: v[2] }]));
+const getJson = (u) => fetch(u, { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error(`${u} answered ${r.status}`); return r.json(); });
+
+/* visa for the party: each person's best passport, then the worst person, is the party's option */
+async function visaFor(party) {
+  const per = await Promise.all(party.map((p) => getJson("/api/nomad/layers/visa?passports=" + encodeURIComponent(p.passports.join(",")))));
+  const byIso = {};
+  per.forEach((rows, i) => (Array.isArray(rows) ? rows : []).forEach((r) => { (byIso[r.dest] ||= { people: [] }).people[i] = r; }));
+  for (const e of Object.values(byIso)) {
+    let worst = null;
+    for (let i = 0; i < party.length; i++) {
+      const r = e.people[i];
+      if (!r) { worst = null; break; }
+      if (!worst || VISA_RANK[r.req] > VISA_RANK[worst.req]) worst = r;
+    }
+    e.req = worst && worst.req;
+    const days = e.people.filter((r) => r && r.req === "visa_free" && r.days).map((r) => r.days);
+    e.days = e.req === "visa_free" && days.length ? Math.min(...days) : null;
+  }
+  return { name: "visa", byIso };
+}
+async function layerFor(name) {
+  const rows = await getJson("/api/nomad/layers/" + encodeURIComponent(name));
+  const byIso = {};
+  for (const r of Array.isArray(rows) ? rows : []) { const k = r && (r.iso2 || r.dest); if (typeof k === "string" && k.length === 2) byIso[k] = r; }
+  return { name, byIso, count: Object.keys(byIso).length };
+}
+function layerFill(d, iso) {
+  return (id) => {
+    const e = d.byIso[iso[id]];
+    if (!e) return null;
+    if (d.name === "visa") return e.req && VISA_INFO[e.req] ? VISA_INFO[e.req].key : null;
+    if (d.name === "fcdo") return FCDO_INFO[e.level] ? FCDO_INFO[e.level].key : null;
+    return "cheap";
+  };
+}
+/* hover lines for a country (iso2) under the current layer */
+function layerTip(d, iso2, party) {
+  if (!d || !iso2) return [];
+  const e = d.byIso[iso2];
+  if (d.name === "visa") {
+    if (!e || !e.req) return ["No visa data"];
+    const head = (VISA_INFO[e.req] ? VISA_INFO[e.req].label : e.req) + (e.days ? `, ${e.days} days` : "") + (party.length > 1 ? " for the party" : "");
+    return [head, ...party.map((p, i) => {
+      const r = e.people[i];
+      const opts = r && r.options ? Object.entries(r.options).map(([pp, o]) => `${pp} ${VISA_INFO[o.req] ? VISA_INFO[o.req].label : o.req}${o.days ? ` ${o.days} days` : ""}`).join(", ") : "no data";
+      return party.length > 1 ? `${plain(p.name)}: ${opts}` : opts;
+    })];
+  }
+  if (d.name === "fcdo") {
+    if (!e) return ["No UK FCDO page"];
+    return [(FCDO_INFO[e.level] || { label: e.level }).label, `UK FCDO advice, updated ${day(e.updated_at)}`, "Click for GOV.UK"];
+  }
+  return e ? [`${layerLabel(d.name)}: has data`] : [];
+}
 
 /* bilinear read of one grid array at a point */
 function sample(g, v, lat, lon) {
@@ -120,10 +223,11 @@ const aqiBand = (v) => (v == null ? "" : AQI_BANDS.find(([f]) => v >= f)[1]);
 const MODES = [["cost", "Cost"], ["pound", "Currency"], ["temp", "Temperature"], ["comfort", "Comfort"], ["air", "Air"]];
 
 /* the overlay control: what colours the globe, and the trip date everything predicts for */
-function OverlayBar({ view, setView }) {
+function OverlayBar({ view, setView, layers }) {
+  const all = MODES.concat(layers.map((l) => ["layer:" + l.name, layerLabel(l.name), l]));
   return html`<div class="nm-overlay">
     <div class="g-segmented g-segmented-sm" role="radiogroup" aria-label="Colour the globe by">
-      ${MODES.map(([v, l]) => html`<label key=${v}>
+      ${all.map(([v, l, meta]) => html`<label key=${v} title=${meta && meta.doc ? plain(meta.doc) : null}>
         <input type="radio" name="nm-overlay" value=${v} checked=${view.mode === v} onChange=${() => setView({ mode: v })} />${l}</label>`)}
     </div>
     <label class="nm-date">
@@ -137,13 +241,30 @@ function OverlayBar({ view, setView }) {
 
 /* the key: a ramp with ticks placed where the globe's colour math puts them */
 const KEYS = {
-  cost: { title: "Living cost against the UK", cls: "nm-ramp", ticks: [[0, "30%"], [63.6, "UK"], [100, "140%"]] },
+  cost: { title: "Living cost against the UK", cls: "nm-ramp", ticks: [[0, "30%"], [27.3, "60%"], [63.6, "UK"], [100, "140%"]] },
   temp: { title: "Daily high", cls: "nm-ramp nm-ramp-temp", ticks: [[0, "-10°"], [22.7, "0°"], [45.5, "10°"], [68.2, "20°"], [90.9, "30°C"]] },
-  pound: { title: "Cost change from the currency in a year", cls: "nm-ramp nm-ramp-pound", ticks: [[0, "+8%"], [50, "0"], [100, "-8%"]], sub: "Dearer to cheaper" },
-  comfort: { title: "Holiday Climate Index: Urban", cls: "nm-ramp nm-ramp-comfort", ticks: [[0, "30"], [44, "50"], [100, "75+"]], sub: "Scott et al. 2016, out of 100" },
+  pound: { title: "Cost change from the currency in a year", cls: "nm-ramp nm-ramp-pound", ticks: [[0, "+8%"], [34.8, "0"], [69.6, "-8%"], [100, "-15%"]], sub: "Dearer to cheaper" },
+  comfort: { title: "Holiday Climate Index: Urban", cls: "nm-ramp nm-ramp-comfort", ticks: [[0, "30"], [30.8, "50"], [53.8, "65"], [76.9, "80"], [100, "95+"]], sub: "Scott et al. 2016: acceptable 50, good 60, excellent 80, ideal 90" },
   air: { title: "US Air Quality Index (EPA bands)", cls: "nm-ramp nm-ramp-air", ticks: [[0, "30"], [53.8, "100"], [100, "160+"]], sub: "Daily mean of CAMS hourly forecast" },
 };
-function Key({ view }) {
+function swatch(k) {
+  const [key, a] = Array.isArray(k) ? k : [k, 1];
+  const c = `var(${SW[key] || SW.muted})`;
+  return a === 1 ? `background:${c}` : `background:color-mix(in srgb, ${c} ${a * 100}%, var(--border-subtle))`;
+}
+function LayerKey({ name, layer }) {
+  const items = name === "visa" ? VISA.map((v) => [v[2], v[1]]) : name === "fcdo" ? FCDO.map((v) => [v[2], v[1]])
+    : layer && layer.count ? [["cheap", "Countries with data"]] : [];
+  const sub = !layer ? "Loading" : layer.failed ? "Did not load. It tries again on the next refresh." : name === "fcdo" ? "Click a country for its GOV.UK page"
+    : !items.length ? "No globe view for this layer yet" : null;
+  return html`<div class="nm-key" aria-hidden="true">
+    <span class="nm-key-title">${LAYER_TITLE[name] || layerLabel(name)}</span>
+    ${items.map(([k, l]) => html`<span key=${l} class="nm-lk"><i class="nm-sw" style=${swatch(k)}></i>${l}</span>`)}
+    ${sub && html`<span>${sub}</span>`}
+  </div>`;
+}
+function Key({ view, layer }) {
+  if (view.mode.startsWith("layer:")) return html`<${LayerKey} name=${view.mode.slice(6)} layer=${layer} />`;
   const k = KEYS[view.mode];
   const when = view.month != null ? `typical for ${MONTHS[view.month]}` : view.date ? shortDay(view.iso) : "today";
   let title = k.title;
@@ -158,7 +279,7 @@ function Key({ view }) {
   </div>`;
 }
 
-function Globe({ data, selected, focusOn, onPick, view }) {
+function Globe({ data, selected, focusOn, onPick, view, layer, party }) {
   const canvas = useRef(null);
   const globe = useRef(null);
   const pick = useRef(onPick);
@@ -167,6 +288,8 @@ function Globe({ data, selected, focusOn, onPick, view }) {
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const firstData = useRef(true);
+  const layerRef = useRef(null);
+  layerRef.current = { layer, iso: data.iso_numeric || {} };
 
   useEffect(() => {
     let live = true;
@@ -174,7 +297,14 @@ function Globe({ data, selected, focusOn, onPick, view }) {
       if (!live || !canvas.current) return;
       /* nomad ships the globe: an older or broken copy degrades to the lists */
       if (typeof window.NomadGlobe !== "function") { setFailed(true); return; }
-      const g = window.NomadGlobe(canvas.current, { onPick: (h) => pick.current(h), onHover: (h, x, y) => setTip(h ? { h, x, y } : null) });
+      const g = window.NomadGlobe(canvas.current, {
+        onPick: (h) => pick.current(h),
+        onCountry: (h) => {
+          const { layer: d, iso } = layerRef.current;
+          const e = d && d.name === "fcdo" && d.byIso[iso[h.id]];
+          if (e && e.url) window.open(e.url, "_blank", "noopener");
+        },
+        onHover: (h, x, y) => setTip(h ? { h, x, y } : null) });
       if (!["setLand", "setBorders", "setData", "select", "focus", "stopIdle"].every((m) => typeof g[m] === "function")) { setFailed(true); return; }
       globe.current = g;
       const geo = (f, set) => fetch(`${STATIC}/vendor/${f}${data.static_v ? `?v=${data.static_v}` : ""}`, { credentials: "same-origin" }).then((r) => r.json()).then(set).catch(() => {});
@@ -193,14 +323,26 @@ function Globe({ data, selected, focusOn, onPick, view }) {
   }, [ready, data]);
   useEffect(() => { if (ready) globe.current.select(selected); }, [ready, selected]);
   useEffect(() => {
-    if (ready && globe.current.setOverlay) globe.current.setOverlay({ mode: view.mode, grid: view.grid, air: view.air, clim: view.clim, day: view.mode === "air" ? view.airDay : view.day, month: view.mode === "air" ? null : view.month });
-  }, [ready, view.mode, view.grid, view.air, view.clim, view.day, view.airDay, view.month]);
+    if (!ready || !globe.current.setOverlay) return;
+    if (view.mode.startsWith("layer:")) {
+      globe.current.setOverlay({ mode: "layer", fill: layer && !layer.failed ? layerFill(layer, data.iso_numeric || {}) : null });
+      return;
+    }
+    globe.current.setOverlay({ mode: view.mode, fill: null, grid: view.grid, air: view.air, clim: view.clim, day: view.mode === "air" ? view.airDay : view.day, month: view.mode === "air" ? null : view.month });
+  }, [ready, view.mode, view.grid, view.air, view.clim, view.day, view.airDay, view.month, layer, data.iso_numeric]);
   useEffect(() => { if (ready && focusOn) globe.current.focus(focusOn.lon, focusOn.lat); }, [ready, focusOn]);
 
   let label = "";
+  let extra = [];
+  if (tip && view.mode.startsWith("layer:") && tip.h.kind !== "bar") {
+    const it = tip.h.item;
+    const iso2 = tip.h.kind === "country" ? (data.iso_numeric || {})[tip.h.id] : it.country;
+    extra = layerTip(layer, iso2, party);
+  }
   if (tip) {
     const it = tip.h.item;
-    const t = tempOf(it, view), cf = comfortOf(it, view), aq = airOf(it, view);
+    const bar = tip.h.kind === "bar";
+    const t = bar ? null : tempOf(it, view), cf = bar ? null : comfortOf(it, view), aq = bar ? null : airOf(it, view);
     const pound = it.gbp_change_365d == null ? "no rate history" : `pound ${(it.gbp_change_365d > 0 ? "+" : "") + (it.gbp_change_365d * 100).toFixed(1)}% on a year`;
     const pc = (v) => (v == null ? "no rate history" : `£1 buys ${(v > 0 ? "+" : "") + (v * 100).toFixed(1)}% on a year`);
     if (tip.h.kind === "country") {
@@ -211,6 +353,8 @@ function Globe({ data, selected, focusOn, onPick, view }) {
         : view.mode === "air" ? `${plain(it.name)}, ${fv == null ? "no forecast" : `AQI ${Math.round(fv)}, ${aqiBand(fv).toLowerCase()}`}`
         : !["cost", "pound"].includes(view.mode) ? plain(it.name)
         : `${plain(it.name)}, ${view.mode === "pound" ? pc(it.d365) : it.cost == null ? "no cost data" : pct(it.cost) + " of UK"}`;
+    } else if (tip.h.kind === "bar") {
+      label = `${it.label} in ${plain(it.city)}: ${pct(it.vs_uk)} of the UK price`;
     } else label = tip.h.kind === "city"
       ? `${plain(it.name)}, ${view.mode === "temp" ? (t == null ? "no temperature" : "high " + deg(t))
         : view.mode === "comfort" ? (cf == null ? "no data" : `comfort ${Math.round(cf)}, ${hciBand(cf).toLowerCase()}`)
@@ -221,8 +365,9 @@ function Globe({ data, selected, focusOn, onPick, view }) {
   return html`<div class="nm-stage">
     <canvas ref=${canvas} class="nm-globe" role="img" aria-label="Globe of nomad cities and flight deals"></canvas>
     ${failed && html`<div class="nm-stage-note"><${Empty} title="The globe did not load" desc="nomad did not send its globe script. The lists still work." /></div>`}
-    <${Key} view=${view} />
-    ${tip && html`<div class="nm-tip" style=${`left:${tip.x + 12}px;top:${tip.y + 12}px`}>${label}</div>`}
+    <${Key} view=${view} layer=${layer} />
+    ${tip && html`<div class="nm-tip" style=${`left:${tip.x + 12}px;top:${tip.y + 12}px`}>
+      <span class="nm-tip-row">${label}</span>${extra.map((l, i) => html`<span key=${i} class=${i ? "nm-tip-row nm-tip-k" : "nm-tip-row"}>${l}</span>`)}</div>`}
   </div>`;
 }
 
@@ -251,7 +396,7 @@ function Tabs({ tabs, value, onChange }) {
 }
 
 /* ---- deal rows ---- */
-function DealRows({ deals, missed, label, onOpen, cityOf = () => null }) {
+function DealRows({ deals, missed, label, onOpen, cityOf = () => null, adults = 1 }) {
   return html`<table class="table nm-rows" aria-label=${label}><tbody>
     ${deals.map((d) => html`<tr key=${d.id} onClick=${(e) => !e.target.closest("a") && onOpen(d)}>
       <td><div class="nm-row-main">
@@ -264,6 +409,7 @@ function DealRows({ deals, missed, label, onOpen, cityOf = () => null }) {
           ${strong(cityOf(d)) && html`<span class="nm-up">Pound +${Math.round(cityOf(d).gbp_change_365d * 100)}% on a year</span>`}
         </span>
         <span class="nm-row-meta"><${Badge} kind="plain">${SOURCE[d.source] || plain(d.source)}<//></span>
+        ${!missed && window.NomadLinks && html`<span class="nm-row-meta"><span>Check on</span><${Checks} small links=${flightLinks(d.origin, d.dest, d.depart, d.return, adults)} /></span>`}
       </div></td>
       <td class="r"><div class="nm-row-side">
         <span class="nm-price num">${gbp(d.price_gbp)}</span>
@@ -349,7 +495,7 @@ function rateW(k) { k = Math.round(k); return k === 0 ? 8 : k <= 9 ? 10 : k <= 1
 
 /* temperature tint for the month strip, the globe's own stops */
 const tempTint = (t) => (t == null ? "" : t < 0 ? "is-cold" : t < 12 ? "is-cool" : t < 24 ? "is-mild" : t < 30 ? "is-warm" : "is-hot");
-const comfortTint = (v) => (v == null ? "" : v >= 70 ? "is-good" : v >= 50 ? "is-ok" : "is-poor");
+const comfortTint = (v) => (v == null ? "" : v >= 90 ? "is-ideal" : v >= 80 ? "is-great" : v >= 60 ? "is-good" : v >= 50 ? "is-ok" : "is-poor");
 
 function Climate({ c, view, setMonth }) {
   const cl = view.clim && view.clim.cities && view.clim.cities[c.id];
@@ -426,7 +572,7 @@ function CityStats({ c, monthly }) {
 `;
 }
 
-function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth }) {
+function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth, adults }) {
   if (cur.kind === "city") {
     const c = cur.item;
     const fares = data.deals.filter((d) => d.dest === c.iata || d.dest_city === c.name).sort((a, b) => a.price_gbp - b.price_gbp);
@@ -439,9 +585,11 @@ function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth }) {
       <h3 class="nm-d-section">Weather and air</h3>
       <${Climate} c=${c} view=${view} setMonth=${setMonth} />
       <h3 class="nm-d-section">Cheapest fares from ${data.base ? plain(data.base.city) : "your base"}${view.date ? ` around ${shortDay(view.date)}` : ""}</h3>
-      ${fares.length ? html`<${DealRows} deals=${fares} label="Fares" onOpen=${onOpenDeal} />`
-        : best ? html`<p class="nm-d-sub"><span class="num">${gbp(best.price_gbp)}</span> from ${plain(best.origin)} on ${day(best.depart)}, ${SOURCE[best.source] || plain(best.source)}.</p>`
+      ${fares.length ? html`<${DealRows} deals=${fares} label="Fares" adults=${adults} onOpen=${onOpenDeal} />`
+        : best ? html`<p class="nm-d-sub"><span class="num">${gbp(best.price_gbp)}</span> from ${plain(best.origin)} on ${day(best.depart)}, ${SOURCE[best.source] || plain(best.source)}.</p>
+          <div class="nm-checks"><${Checks} links=${flightLinks(best.origin, c.iata, best.depart, null, adults)} /></div>`
         : html`<p class="nm-d-sub">No fares found to ${plain(c.name)} yet.</p>`}
+      <${StayBlock} city=${c.name} country=${c.country_name || c.country} fare=${fares[0]} adults=${adults} />
     </section>`;
   }
   const d = cur.item;
@@ -464,6 +612,9 @@ function Detail({ cur, data, monthly, onOpenDeal, onBack, view, setMonth }) {
       ${!gone && d.link && html`<a class="btn btn-primary" href=${d.link} target="_blank" rel="noopener">Book on ${src}</a>`}
       ${gone && html`<span class="nm-d-sub">This deal went ${ago(d.gone_at)}.</span>`}
     </div>
+    ${window.NomadLinks && html`<h3 class="nm-d-section">Check this flight on</h3>
+      <div class="nm-checks"><${Checks} links=${flightLinks(d.origin, d.dest, d.depart, d.return, adults)} /></div>`}
+    <${StayBlock} city=${d.dest_city} country=${d.country_name || d.country} fare=${d} adults=${adults} />
     ${c && html`<h3 class="nm-d-section">Living in ${plain(c.name)}</h3><${CityStats} c=${c} monthly=${monthly} />`}
   </section>`;
 }
@@ -513,6 +664,47 @@ function BaseSearch({ base, onPicked, onClose }) {
   </div>`;
 }
 
+/* ---- travellers: who is going and on which passports (nomad setting `travellers`) ---- */
+function TravellersEdit({ party, onSaved, onClose }) {
+  const [rows, setRows] = useState(() => party.map((p) => ({ name: p.name || "", passports: (p.passports || []).join(", ") })));
+  const [busy, setBusy] = useState(false);
+  const set = (i, k, v) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const save = async (e) => {
+    e.preventDefault();
+    const out = rows.map((r) => ({ name: r.name.trim(), passports: r.passports.split(/[\s,;\/]+/).map((c) => c.trim().toUpperCase()).filter(Boolean) }));
+    if (out.some((r) => !r.passports.length)) { toast({ kind: "danger", title: "Travellers not saved", desc: "Give every traveller at least one passport." }); return; }
+    setBusy(true);
+    try {
+      const r = await fetch("/api/nomad/settings", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ travellers: out }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { toast({ kind: "danger", title: "Travellers not saved", desc: plain(typeof j.detail === "string" ? j.detail : "The server did not accept them. Check the passport codes.") }); return; }
+      const saved = j.travellers || out;
+      toast({ kind: "ok", title: "Travellers saved", desc: partyLabel(saved) + "." });
+      onSaved(saved);
+    } catch { toast({ kind: "danger", title: "Travellers not saved", desc: "The server did not answer. Try again in a minute." }); }
+    finally { setBusy(false); }
+  };
+  return html`<form class="card nm-base-card nm-party" onSubmit=${save} onKeyDown=${(e) => e.key === "Escape" && onClose()} novalidate>
+    ${rows.map((r, i) => html`<div key=${i} class="nm-party-row">
+      <${Field} label="Name" id=${`nm-pn-${i}`}>
+        <input class="input" id=${`nm-pn-${i}`} value=${r.name} placeholder=${`Traveller ${i + 1}`} maxlength="40" onInput=${(e) => set(i, "name", e.currentTarget.value)} />
+      <//>
+      <${Field} label="Passports" id=${`nm-pp-${i}`}>
+        <input class="input" id=${`nm-pp-${i}`} value=${r.passports} placeholder="GB" autocapitalize="characters" spellcheck="false" onInput=${(e) => set(i, "passports", e.currentTarget.value)} />
+      <//>
+      <${Button} kind="tertiary" size="sm" disabled=${rows.length < 2} onClick=${() => setRows((x) => x.filter((_, j) => j !== i))}>Remove<//>
+    </div>`)}
+    <span class="hint">Passports as two-letter country codes, comma separated, for example GB, IE.</span>
+    <div class="nm-base-foot nm-party-foot">
+      <${Button} kind="tertiary" size="sm" disabled=${rows.length >= 12} onClick=${() => setRows((x) => x.concat({ name: "", passports: "" }))}>Add traveller<//>
+      <span class="nm-party-end">
+        <${Button} kind="tertiary" size="sm" onClick=${onClose}>Close<//>
+        <button class="btn btn-primary btn-sm" type="submit" disabled=${busy}>Save travellers</button>
+      </span>
+    </div>
+  </form>`;
+}
+
 /* ---- page ---- */
 const TABS = [{ id: "deals", label: "Deals" }, { id: "missed", label: "Missed" }, { id: "costs", label: "Living costs" }];
 
@@ -523,6 +715,17 @@ function Nomad({ state }) {
   const [cur, setCur] = useState(null);
   const [focusOn, setFocusOn] = useState(null);
   const [picking, setPicking] = useState(false);
+  const [editParty, setEditParty] = useState(false);
+  const [partySaved, setPartySaved] = useState(null);
+  const party = partySaved || partyOf(raw.settings);
+  const adults = party.length;
+  const [layers, setLayers] = useState(null);
+  const [layer, setLayer] = useState(null);
+  const [, setLinksReady] = useState(!!window.NomadLinks);
+  useEffect(() => { loadLinks(raw.static_v).then(() => setLinksReady(!!window.NomadLinks)); }, []);
+  useEffect(() => {
+    getJson("/api/nomad/layers").then((l) => setLayers((Array.isArray(l) ? l : []).filter((x) => x && x.readable)), () => setLayers([]));
+  }, []);
   const [animate, setAnimate] = useState(false);
   const [viewRaw, setViewRaw] = useState(() => { try { return JSON.parse(localStorage.getItem("nm-view")) || {}; } catch { return {}; } });
   const setView = (patch) => setViewRaw((cur) => {
@@ -551,7 +754,18 @@ function Nomad({ state }) {
   };
   const today = new Date().toISOString().slice(0, 10);
   const tripDate = viewRaw.date && viewRaw.date > today ? viewRaw.date : null;
-  const view = useMemo(() => ({ mode: MODES.some(([m]) => m === viewRaw.mode) ? viewRaw.mode : "cost", date: tripDate, ...resolveDate(tripDate, grid, air), grid, air, clim }), [viewRaw.mode, tripDate, grid, air, clim]);
+  const modeOk = (m) => MODES.some(([x]) => x === m) || (typeof m === "string" && m.startsWith("layer:") && (layers == null || layers.some((l) => "layer:" + l.name === m)));
+  const view = useMemo(() => ({ mode: modeOk(viewRaw.mode) ? viewRaw.mode : "cost", date: tripDate, ...resolveDate(tripDate, grid, air), grid, air, clim }), [viewRaw.mode, tripDate, grid, air, clim, layers]);
+  /* the chosen layer's rows; visa depends on the party */
+  const partyKey = JSON.stringify(party);
+  useEffect(() => {
+    if (!view.mode.startsWith("layer:")) { setLayer(null); return; }
+    const name = view.mode.slice(6);
+    let live = true;
+    setLayer(null);
+    (name === "visa" ? visaFor(party) : layerFor(name)).then((d) => live && setLayer(d), () => live && setLayer({ name, byIso: {}, failed: true }));
+    return () => { live = false; };
+  }, [view.mode, partyKey, raw]);
   /* fares near the trip date replace the "cheapest any time" fare */
   const [near, setNear] = useState(null);
   useEffect(() => {
@@ -602,7 +816,7 @@ function Nomad({ state }) {
   const b = data.base;
   const u = data.updated || {};
   const stamp = [u.fares, u.fx, u.ppp].filter(Boolean).sort().pop();
-  const sub = `Base ${b ? `${plain(b.city)}, ${plain(b.iata)}` : "not set"}. ${stamp ? "Updated " + ago(stamp) + "." : "Not updated yet."}`;
+  const sub = `Base ${b ? `${plain(b.city)}, ${plain(b.iata)}` : "not set"}. ${partyLabel(party).replace(/^./, (c) => c.toUpperCase())}. ${stamp ? "Updated " + ago(stamp) + "." : "Not updated yet."}`;
   const deals = useMemo(() => data.deals.slice().sort((a, c) => (c.score || 0) - (a.score || 0)), [data.deals]);
   const missed = useMemo(() => data.missed.slice().sort((a, c) => String(c.gone_at).localeCompare(String(a.gone_at))), [data.missed]);
 
@@ -617,19 +831,21 @@ function Nomad({ state }) {
   return html`
     <${PageHead} title="Nomad" sub=${sub}>
       <${Button} kind="secondary" size="sm" onClick=${() => setPicking((p) => !p)} aria-expanded=${picking ? "true" : "false"}><i class="ph ph-airplane-takeoff nm-ic" aria-hidden="true"></i>Change base<//>
+      <${Button} kind="secondary" size="sm" onClick=${() => { setEditParty((p) => !p); setPicking(false); }} aria-expanded=${editParty ? "true" : "false"}><i class="ph ph-users nm-ic" aria-hidden="true"></i>Edit travellers<//>
     <//>
     ${picking && html`<${BaseSearch} base=${b} onPicked=${changed} onClose=${() => setPicking(false)} />`}
+    ${editParty && html`<${TravellersEdit} party=${party} onSaved=${(t) => { setPartySaved(t); setEditParty(false); }} onClose=${() => setEditParty(false)} />`}
     <div class="nm-app">
       <div class="nm-stage-wrap">
-        <${OverlayBar} view=${view} setView=${setView} />
-        <${Globe} data=${data} selected=${selected} focusOn=${focusOn} onPick=${onPick} view=${view} />
+        <${OverlayBar} view=${view} setView=${setView} layers=${layers || []} />
+        <${Globe} data=${data} selected=${selected} focusOn=${focusOn} onPick=${onPick} view=${view} layer=${layer} party=${party} />
       </div>
       <aside class="card nm-pane" ref=${pane}>
-        ${live && html`<${Detail} cur=${{ ...cur, item: live }} data=${shown} view=${view} setMonth=${setMonth} monthly=${monthly} onOpenDeal=${(d) => open("deal", d)} onBack=${() => setCur(null)} />`}
+        ${live && html`<${Detail} cur=${{ ...cur, item: live }} data=${shown} view=${view} setMonth=${setMonth} monthly=${monthly} adults=${adults} onOpenDeal=${(d) => open("deal", d)} onBack=${() => setCur(null)} />`}
         <div class="nm-lists" hidden=${!!live}>
           <${Tabs} tabs=${TABS} value=${tab} onChange=${setTab} />
           <div class="nm-panel" id="nm-p-deals" role="tabpanel" aria-labelledby="nm-t-deals" hidden=${tab !== "deals"}>
-            ${deals.length ? html`<${DealRows} deals=${deals} cityOf=${cityOf} label="Deals" onOpen=${(d) => open("deal", d)} />`
+            ${deals.length ? html`<${DealRows} deals=${deals} cityOf=${cityOf} adults=${adults} label="Deals" onOpen=${(d) => open("deal", d)} />`
               : html`<${Empty} title="No deals yet" desc="Fares from your base are still being collected. Deals show here once prices are known." />`}
           </div>
           <div class="nm-panel" id="nm-p-missed" role="tabpanel" aria-labelledby="nm-t-missed" hidden=${tab !== "missed"}>

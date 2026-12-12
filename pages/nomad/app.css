@@ -21,14 +21,14 @@
 }
 .nm-ramp {
   display: block; width: var(--sp-8); height: var(--sp-2); border-radius: var(--radius-full);
-  background: linear-gradient(to right, var(--chart-3), var(--chart-4) 70%, var(--chart-5));
+  background: linear-gradient(to right, var(--chart-1), var(--chart-3) 27.3%, var(--chart-6) 50%, var(--chart-4) 63.6%, var(--chart-5));
 }
 .nm-stage-wrap { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0; }
 .nm-stage-wrap > .nm-stage { flex: 1 1 auto; }
 .nm-overlay { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .nm-when { width: auto; }
 .nm-ramp-temp { background: linear-gradient(to right, var(--info-text), var(--ok) 50%, var(--warn) 77%, var(--danger)); }
-.nm-ramp-pound { background: linear-gradient(to right, var(--chart-5), var(--chart-4) 50%, var(--chart-3)); }
+.nm-ramp-pound { background: linear-gradient(to right, var(--chart-5), var(--chart-4) 34.8%, var(--chart-3) 69.6%, var(--chart-1)); }
 .nm-key {
   position: absolute; left: var(--sp-3); top: var(--sp-3); z-index: 1; pointer-events: none;
   display: flex; flex-direction: column; gap: var(--sp-1);
@@ -152,7 +152,27 @@
 .nm-break-note { margin: var(--sp-1) 0 0; }
 .nm-why b { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .nm-break-bar { transition: none; } }
-.nm-ramp-comfort { background: linear-gradient(to right, var(--danger), var(--warn) 44%, var(--ok)); }
+.nm-ramp-comfort { background: linear-gradient(to right, var(--danger), var(--warn) 30.8%, var(--ok) 53.8%, var(--chart-3) 76.9%, var(--chart-1)); }
+.nm-month-c.is-great { color: var(--chart-3); }
+.nm-month-c.is-ideal { color: var(--chart-1); }
 .nm-ramp-air { background: linear-gradient(to right, var(--ok), var(--warn) 54%, var(--danger)); }
 .nm-date { display: flex; align-items: center; gap: var(--sp-2); }
 .nm-date .input { width: auto; }
+
+/* layers (visa, UK FCDO, ...): swatch key items, hover rows */
+.nm-lk { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.nm-sw { display: inline-block; flex: none; width: var(--sp-3); height: var(--sp-3); border-radius: var(--radius-sm); }
+.nm-tip-row { display: block; }
+.nm-tip-k { color: var(--text-secondary); }
+.nm-tip:has(.nm-tip-k) { white-space: normal; max-width: 280px; }
+
+/* "Check on" links: buttons in the detail, quiet links in a deal row */
+.nm-checks { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-5); }
+.nm-check { color: var(--text-secondary); text-decoration: none; }
+.nm-check:hover { color: var(--text-primary); text-decoration: underline; }
+
+/* travellers: one row per person */
+.nm-party-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-2); align-items: end; }
+.nm-party-row .field { margin: 0; }
+.nm-party-foot { justify-content: space-between; align-items: center; }
+.nm-party-end { display: flex; gap: var(--sp-2); }
