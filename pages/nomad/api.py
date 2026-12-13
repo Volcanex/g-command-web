@@ -5,7 +5,8 @@ deals on a globe). nomad keeps its own process, collectors and data (unit
 `nomad`, port 8186 on this host); this router forwards `/api/nomad/<path>` to
 its `/api/nomad/<path>` over loopback (and `/api/nomad/static/<file>` to its
 `/static/<file>`, and `/api/nomad/layers[/<name>]` to its `/api/layers[/<name>]`, and
-`/api/nomad/trips[/...]` to its `/api/trips[/...]` for the /plans page, so the
+`/api/nomad/trips[/...]` to its `/api/trips[/...]` for the /plans page and the Plans panel,
+and `/api/nomad/plan` to its `/api/plan` (New plan), so the
 globe script, d3 and the coastlines load same-origin from the one copy nomad
 ships) behind this site gate, signing in for the visitor server-side, so the
 secret never reaches the client and a paired app needs only this site token.
@@ -63,8 +64,8 @@ async def forward(path: str, request: Request):
         async with httpx.AsyncClient(timeout=30, **_upstream_auth()) as c:
             if path.startswith("static/"):
                 target = f"{_base()}/{path}"
-            elif path.split("/")[0] in ("layers", "trips"):
-                target = f"{_base()}/api/{path}"  # nomad's /api/layers (visa, fcdo, ...) and /api/trips
+            elif path.split("/")[0] in ("layers", "trips", "plan"):
+                target = f"{_base()}/api/{path}"  # nomad's /api/layers (visa, fcdo, ...), /api/trips and /api/plan
             else:
                 target = f"{_base()}/api/nomad/{path}"
             up = await c.request(request.method, target,

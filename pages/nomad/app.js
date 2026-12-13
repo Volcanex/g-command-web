@@ -74,6 +74,9 @@ function loadGlobeLibs(v) {
 }
 /* links.js is nomad's too (window.NomadLinks): the same "Check on" URLs as nomad's own page */
 let linkLib = null;
+/* planpanel.js is nomad's too (window.NomadPlanPanel): the Plans panel, bottom right of the globe */
+let panelLib = null;
+const loadPanel = (v) => (panelLib ||= loadScript(`${STATIC}/app/planpanel.js${v ? `?v=${v}` : ""}`).catch(() => { panelLib = null; }));
 const loadLinks = (v) => (linkLib ||= loadScript(`${STATIC}/app/links.js${v ? `?v=${v}` : ""}`).catch(() => { linkLib = null; }));
 
 /* ---- travellers and "Check on" links ---- */
@@ -313,6 +316,10 @@ function Key({ view, layer }) {
 function Globe({ data, selected, focusOn, onPick, view, layer, party, places }) {
   const canvas = useRef(null);
   const globe = useRef(null);
+  const planHost = useRef(null);
+  const panel = useRef(null);
+  const ctx = useRef(null);
+  ctx.current = { data, party };
   const pick = useRef(onPick);
   pick.current = onPick;
   const [tip, setTip] = useState(null);
@@ -329,7 +336,7 @@ function Globe({ data, selected, focusOn, onPick, view, layer, party, places }) 
       /* nomad ships the globe: an older or broken copy degrades to the lists */
       if (typeof window.NomadGlobe !== "function") { setFailed(true); return; }
       const g = window.NomadGlobe(canvas.current, {
-        onPick: (h) => pick.current(h),
+        onPick: (h) => { if (panel.current && panel.current.pick(h)) return; pick.current(h); },
         onCountry: (h) => {
           const { layer: d, iso } = layerRef.current;
           const e = d && d.name === "fcdo" && d.byIso[iso[h.id]];
@@ -342,6 +349,19 @@ function Globe({ data, selected, focusOn, onPick, view, layer, party, places }) 
       geo("land-50m.json", globe.current.setLand);
       geo("countries-110m.json", globe.current.setBorders);
       setReady(true);
+      /* the Plans panel: nomad's trips and plans, drawn on this globe (globe.js drawPlan) */
+      if (g.drawPlan) loadPanel(data.static_v).then(() => {
+        if (!live || !planHost.current || !window.NomadPlanPanel || panel.current) return;
+        panel.current = window.NomadPlanPanel.mount(planHost.current, {
+          globe: g,
+          paths: { trips: "/api/nomad/trips", plan: "/api/nomad/plan", search: "/api/nomad/airports?places=1&q=" },
+          signedIn: () => true,           // the proxy signs in to nomad as Command (NOMAD_TOKEN)
+          signinHref: () => null,
+          tripHref: (id) => `/plans/${id}`,
+          defaults: () => { const { data: d, party: p } = ctx.current; return { start: (d.base && d.base.iata) || "LHR", ccy: d.ccy || "GBP", party: p }; },
+          toast: (kind, title, desc) => toast({ kind, title, desc }),
+        });
+      });
     }, () => live && setFailed(true));
     return () => { live = false; if (globe.current) globe.current.stopIdle(); };
   }, []);
@@ -411,6 +431,7 @@ function Globe({ data, selected, focusOn, onPick, view, layer, party, places }) 
     <canvas ref=${canvas} class="nm-globe" role="img" aria-label="Globe of nomad cities and flight deals"></canvas>
     ${failed && html`<div class="nm-stage-note"><${Empty} title="The globe did not load" desc="nomad did not send its globe script. The lists still work." /></div>`}
     <${Key} view=${view} layer=${layer} />
+    <div ref=${planHost} class="nm-plan-host"></div>
     ${tip && html`<div class="nm-tip" style=${`left:${tip.x + 12}px;top:${tip.y + 12}px`}>
       <span class="nm-tip-row">${label}</span>${extra.map((l, i) => html`<span key=${i} class=${i ? "nm-tip-row nm-tip-k" : "nm-tip-row"}>${l}</span>`)}</div>`}
   </div>`;

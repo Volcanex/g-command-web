@@ -98,7 +98,11 @@ The contract is nomad's (its CLAUDE.md).
   airports to tick (`{place, radius_km, airports}`). `state.base_place`
   names it in the header.
 - **Plans.** `/plans` is nomad's Plans page (see `pages/plans/CLAUDE.md`),
-  linked from the page head.
+  linked from the page head. The Plans panel at the globe's bottom right is
+  nomad's `static/app/planpanel.js` (`NomadPlanPanel.mount`, loaded through the
+  proxy, mounted into `.nm-plan-host`): trips from `trips`, New plan through
+  `plan` (the proxy maps it to nomad's `/api/plan`), and a plan click calls
+  globe.js `drawPlan`. A globe click goes to the panel first while New plan is open.
 - **Upstream auth is one helper.** `_upstream_auth()` in `api.py`: nomad's
   service Bearer token when `NOMAD_TOKEN` is set (add it to
   `/etc/g-secrets/nomad-admin.env` and restart), else the admin cookie.
