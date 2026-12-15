@@ -13,4 +13,4 @@
 .inbox-body { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-3); padding-block: var(--sp-2); }
 .inbox-body pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: inherit; color: var(--text-secondary); }
 .inbox-body .actions { display: flex; gap: var(--sp-2); }
-.inbox-list .list-item.is-target { outline: 1px solid var(--border-strong, var(--border)); }
+.inbox-list .list-item.is-target { background: var(--surface-2, var(--surface)); }

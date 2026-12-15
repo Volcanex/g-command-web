@@ -48,8 +48,8 @@ function Row({ item, open, setOpen, reload }) {
     ${brain && open && html`<div class="inbox-body">
       <pre>${item.detail || "No details."}</pre>
       <div class="actions">
-        <${Button} kind="primary" size="sm" icon="check" busy=${busy === "done"} onClick=${act("done")}>Mark done<//>
-        <${Button} kind="secondary" size="sm" icon="x" busy=${busy === "dropped"} onClick=${act("dropped")}>Drop<//>
+        <${Button} kind="primary" size="sm" busy=${busy === "done"} onClick=${act("done")}>Mark done<//>
+        <${Button} kind="secondary" size="sm" busy=${busy === "dropped"} onClick=${act("dropped")}>Drop<//>
       </div>
     </div>`}
   </div>`;
