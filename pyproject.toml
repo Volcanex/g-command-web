@@ -4,9 +4,12 @@ version = "0.1.0"
 description = "Command center: the G-System web UI for ops, Brain views and service health"
 
 [tool.gcore]
+kind = "app"
+instance = "gp-core"
+libs = []
 depends = []
 starter = "gseed-app"
-design = "g-system@1.9.0"
+design = "g-design@1.9.0"
 
 [[tool.gcore.connects]]
 to = "g-system"
