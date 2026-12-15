@@ -21,7 +21,7 @@ layout and `core/templates/CLAUDE.md` for available template tokens.
 
 The left rail is the only navigation (g-design `skills/g-navigation`).
 The rail's top (the first section, `Overview`, which carries no heading)
-is Home, Chat, Upload, then the Life and System groups; the other headings
+is Home, Inbox, Chat, Upload, then the Life and System groups; the other headings
 group by intent: Work, Knowledge, Publish, Setup.
 `"tabs": "<group>"` in `config.json` is the parent pointer: the member with
 `nav: true` is the group, drawn as a disclosure row (open by default, never

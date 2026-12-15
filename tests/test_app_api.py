@@ -162,3 +162,9 @@ def test_manifest_adds_pins_to_existing_navigation_entries(client, monkeypatch):
         "calendar": 2, "studio": 3, "upload": 4}
     assert "index" not in {page["slug"] for page in pages}
     assert "pin" not in next(page for page in pages if page["slug"] == "home")
+
+
+def test_alerts_inbox_titles_route_to_inbox():
+    text = "\n".join(json.dumps({"event": "message", "id": t, "time": 1, "title": t})
+                     for t in ("Inbox: Requests", "Inbox", "Inbox digest"))
+    assert {a["link"] for a in alerts.parse(text)} == {"/inbox"}

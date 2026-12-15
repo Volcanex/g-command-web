@@ -1,0 +1,13 @@
+{
+  "title": "Inbox",
+  "slug": "inbox",
+  "description": "Everything waiting on you: requests from people, Brain tickets, Fasra fixes and GitHub, in one list.",
+  "nav": true,
+  "order": 1,
+  "nav_section": "Overview",
+  "nav_icon": "tray",
+  "nav_label": "Inbox",
+  "web_section": "Overview",
+  "web_order": 0.5,
+  "gsys": true
+}

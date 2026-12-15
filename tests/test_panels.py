@@ -26,7 +26,7 @@ SOURCES = {
     "money": "/api/todos?status=open",
     "health": "/api/status",
     "compute": "/api/compute/pace",
-    "tickets": "/api/gadmin_panel/tickets?status=open",
+    "tickets": "/api/inbox",
     "crons": "/api/crons/list",
 }
 ERRORS = {
@@ -36,7 +36,7 @@ ERRORS = {
     "money": "Money unavailable. The panel retries every 5 minutes.",
     "health": "Health unavailable. The panel retries every minute.",
     "compute": "Compute unavailable. The panel retries every 5 minutes.",
-    "tickets": "Tickets unavailable. The panel retries every 2 minutes.",
+    "tickets": "Inbox unavailable. The panel retries every 2 minutes.",
     "crons": "Crons unavailable. The panel retries every 5 minutes.",
 }
 
@@ -410,30 +410,27 @@ def test_compute_meter_warning_depends_on_runout_before_reset(key, runs_out_at, 
     assert meter["tone"] == tone
 
 
-def test_tickets_preserves_source_order_fallbacks_tones_links_and_degradation():
-    data = {"tickets": [
-        {"id": "z&", "project": "a b", "severity": "minor", "note": "**Fix** [[thing|this]]", "created_at": "2026-10-19T10:00:00Z"},
-        {"id": "a", "project": "p", "severity": "blocker", "page": {"title": "Page"}},
-        {"id": "b", "project": "p", "severity": "major", "page": {"path": "/path"}},
-        {"id": "c", "project": "p", "scope": "Scope"}], "degraded": ["one", "two"]}
+def test_inbox_puts_people_first_links_outside_items_to_inbox_and_notes_failed_sources():
+    data = {"items": [
+        {"key": "brain:fix-x", "source": "brain", "project": "g-brain", "title": "**Fix** x", "created": "2026-10-19T10:00:00Z",
+         "url": "/inbox?item=brain:fix-x"},
+        {"key": "fasra:F-1", "source": "fasra", "project": "fasra", "title": "Grey", "severity": "major",
+         "url": "https://fasra.ai/x", "by": "Fasra Team", "from_person": True}],
+        "sources": {"brain": {"ok": True, "label": "Brain"}, "github": {"ok": False, "label": "GitHub", "error": "x"}}}
     assert build("tickets", FixtureContext({SOURCES["tickets"]: data})) == expected(
-        "tickets", meta="4 open", blocks=[{"type": "rows", "rows": [
-            {"id": "a b:z&", "title": "Fix this", "detail": "a b", "lead": {"text": "Minor", "tone": "plain", "badge": True},
-             "trail": {"text": "1h ago", "tone": "muted"}, "link": "/tickets?project=a%20b&id=z%26"},
-            {"id": "p:a", "title": "Page", "detail": "p", "lead": {"text": "Blocker", "tone": "danger", "badge": True},
-             "trail": {"text": "", "tone": "muted"}, "link": "/tickets?project=p&id=a"},
-            {"id": "p:b", "title": "/path", "detail": "p", "lead": {"text": "Major", "tone": "warn", "badge": True},
-             "trail": {"text": "", "tone": "muted"}, "link": "/tickets?project=p&id=b"},
-            {"id": "p:c", "title": "Scope", "detail": "p", "lead": {"text": "Open", "tone": "plain", "badge": True},
-             "trail": {"text": "", "tone": "muted"}, "link": "/tickets?project=p&id=c"}]},
-            {"type": "line", "items": [{"text": "2 projects did not answer", "tone": "muted"}]}])
+        "tickets", meta="2 open", blocks=[{"type": "rows", "empty": "Nothing in the inbox.", "rows": [
+            {"id": "fasra:F-1", "title": "Grey", "detail": "fasra", "trail": {"text": "", "tone": "muted"},
+             "link": "/inbox?item=fasra%3AF-1", "lead": {"text": "Major", "tone": "warn", "badge": True},
+             "marks": [{"text": "", "tone": "accent", "icon": "user", "tip": "From Fasra Team"}]},
+            {"id": "brain:fix-x", "title": "Fix x", "detail": "g-brain", "trail": {"text": "1h ago", "tone": "muted"},
+             "link": "/inbox?item=brain:fix-x"}]},
+            {"type": "line", "items": [{"text": "GitHub did not answer", "tone": "muted"}]}])
 
 
-def test_tickets_empty_with_degraded_projects_keeps_both_messages():
-    result = build("tickets", FixtureContext({SOURCES["tickets"]: {"degraded": ["p"]}}))
-    assert result == expected("tickets", meta="0 open", blocks=[
-        {"type": "rows", "empty": "No open tickets.", "rows": []},
-        {"type": "line", "items": [{"text": "1 project did not answer", "tone": "muted"}]}])
+def test_inbox_caps_rows_and_counts_all():
+    items = [{"key": "brain:%d" % n, "title": str(n)} for n in range(30)]
+    result = build("tickets", FixtureContext({SOURCES["tickets"]: {"items": items}}))
+    assert result["meta"] == "30 open" and len(result["blocks"][0]["rows"]) == 20
 
 
 def test_crons_problems_hosts_next_limit_order_and_stale_copy():
@@ -479,7 +476,7 @@ EMPTY = [
     ("money", [], {"state": "empty", "message": "Nothing owed or to sort.", "meta": "0 open"}),
     ("health", {}, {"blocks": [{"type": "line", "items": [{"text": "All 0 services up", "tone": "ok", "badge": True}]}]}),
     ("compute", {}, {"blocks": [{"type": "rows", "title": "Quotas", "empty": "No quota readings yet", "rows": []}]}),
-    ("tickets", {}, {"state": "empty", "message": "No open tickets.", "meta": "0 open"}),
+    ("tickets", {}, {"state": "empty", "message": "Nothing in the inbox.", "meta": "0 open"}),
     ("crons", {}, {"meta": "0 jobs", "blocks": [{"type": "line", "items": [{"text": "All 0 jobs ok", "tone": "ok", "badge": True}]}]}),
 ]
 

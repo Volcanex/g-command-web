@@ -31,6 +31,7 @@ _CURSOR = re.compile(r"^[A-Za-z0-9]{1,32}$")
 # titles them with the service id and tags them warning or rotating_light.
 ROUTES = (
     ("title", re.compile(r"^(vital reminder|reminder|catching up)", re.I), "/calendar"),
+    ("title", re.compile(r"^inbox\b", re.I), "/inbox"),
     ("title", re.compile(r"ticket", re.I), "/tickets"),
     ("tags", re.compile(r"rotating_light|warning", re.I), "/system"),
 )

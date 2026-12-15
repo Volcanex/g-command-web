@@ -132,7 +132,7 @@ def test_manifest_matches_real_sidebar_and_tabs():
         "money": {"title": "Money", "icon": "wallet"},
         "health": {"title": "Health", "icon": "heartbeat"},
         "compute": {"title": "Compute", "icon": "gauge"},
-        "tickets": {"title": "Tickets", "icon": "ticket"},
+        "tickets": {"title": "Inbox", "icon": "tray"},
         "crons": {"title": "Crons", "icon": "clock"},
     }
     # Overview first: the apps take the first section as their dash (Life, System, Full dash)
@@ -141,15 +141,15 @@ def test_manifest_matches_real_sidebar_and_tabs():
 
 
 def test_web_rail_puts_what_is_needed_at_the_top_and_nests_the_rest():
-    """g-navigation: Home (the full dash), Studio, Upload, Life, System at the
+    """g-navigation: Home (the full dash), Inbox, Studio, Upload, Life, System at the
     top with no heading, then the other sections; groups are open disclosure
     rows, never pages, and every child carries its own icon."""
     web = rail(configs(PAGES))
     assert [s["title"] for s in web] == [None, "Work", "Knowledge", "Publish", "Setup", "Additional tools"]
     top = web[0]["entries"]
-    assert [(e["slug"], e["label"]) for e in top] == [("", "Home"), ("studio", "Studio"), ("upload", "Upload"), (None, "Life"), (None, "System")]
-    assert [k["slug"] for k in top[3]["children"]] == ["calendar", "pulse"]
-    assert [k["slug"] for k in top[4]["children"]] == ["diagram", "system", "compute", "crons", "tickets", "projects", "levels", "alerts"]
+    assert [(e["slug"], e["label"]) for e in top] == [("", "Home"), ("inbox", "Inbox"), ("studio", "Studio"), ("upload", "Upload"), (None, "Life"), (None, "System")]
+    assert [k["slug"] for k in top[4]["children"]] == ["calendar", "pulse"]
+    assert [k["slug"] for k in top[5]["children"]] == ["diagram", "system", "compute", "crons", "tickets", "projects", "levels", "alerts"]
     brain = [e for e in web[2]["entries"] if e["label"] == "Brain"][0]
     assert brain["slug"] is None and [k["slug"] for k in brain["children"]][:2] == ["graph", "notes"]
     setup = web[4]["entries"][0]

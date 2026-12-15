@@ -17,8 +17,8 @@ PANELS = {
                "Health unavailable. The panel retries every minute."),
     "compute": ("Compute", "gauge", "/compute", "Open compute", 300,
                 "Compute unavailable. The panel retries every 5 minutes."),
-    "tickets": ("Tickets", "ticket", "/tickets", "Open tickets", 120,
-                "Tickets unavailable. The panel retries every 2 minutes."),
+    "tickets": ("Inbox", "tray", "/inbox", "Open inbox", 120,
+                "Inbox unavailable. The panel retries every 2 minutes."),
     "crons": ("Crons", "clock", "/crons", "Open crons", 300,
               "Crons unavailable. The panel retries every 5 minutes."),
 }

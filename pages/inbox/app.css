@@ -1,0 +1,16 @@
+/* Inbox. Alias tokens only (g-design); the kit's card list draws the rows. */
+.inbox-counts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); color: var(--text-secondary); }
+.inbox-counts .muted { color: var(--text-tertiary, var(--text-secondary)); }
+.inbox-group { display: flex; flex-direction: column; gap: var(--sp-2); }
+.inbox-group h2 { display: flex; gap: var(--sp-2); align-items: baseline; margin: 0; }
+.inbox-group h2 .num { color: var(--text-secondary); font-weight: normal; }
+.inbox-list .list-item { flex-wrap: wrap; }
+.inbox-list .list-item .main { text-decoration: none; color: inherit; min-width: 0; flex: 1 1 16rem;
+  background: none; border: 0; padding: 0; font: inherit; text-align: start; cursor: pointer; display: flex; flex-direction: column; }
+.inbox-list .list-item .main > :first-child { color: var(--text-primary); overflow-wrap: anywhere; }
+.inbox-list .list-item .end { display: flex; gap: var(--sp-2); align-items: center; }
+.inbox-list .list-item .when { color: var(--text-secondary); }
+.inbox-body { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-3); padding-block: var(--sp-2); }
+.inbox-body pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: inherit; color: var(--text-secondary); }
+.inbox-body .actions { display: flex; gap: var(--sp-2); }
+.inbox-list .list-item.is-target { outline: 1px solid var(--border-strong, var(--border)); }
