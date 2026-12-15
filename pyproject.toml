@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Command center: the G-System web UI for ops, Brain views and service health"
 
 [tool.gcore]
+# g-levels charters this repo holds (glevels gate runs them at push and deploy)
+charters = ["g-command-web", "kit"]
 kind = "app"
 instance = "gp-core"
 libs = []
