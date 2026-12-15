@@ -62,9 +62,10 @@ function Figure({ label, value, sub, big }) {
 
 /* What a day holds besides hours, as quiet chips; nothing at all when it holds nothing. */
 function DayChips({ d }) {
-  const paid = dsum(d, "paid_in"), spent = dsum(d, "expense"), n = (d.worklog || []).length, note = d.notes && d.notes.trim();
+  const paid = dsum(d, "paid_in"), spent = dsum(d, "expense"), held = dsum(d, "held"), n = (d.worklog || []).length, note = d.notes && d.notes.trim();
   return html`${paid ? html`<${Badge} kind="ok" class="num">Paid in ${pounds(paid)}<//>` : ""}
     ${spent ? html`<${Badge} kind="plain" class="num">Expense ${pounds(spent)}<//>` : ""}
+    ${held ? html`<${Badge} kind="plain" class="num">Held ${pounds(held)}<//>` : ""}
     ${n ? html`<${Badge} kind="info" class="num">${n} ${n === 1 ? "commit" : "commits"}<//>` : ""}
     ${!n && note ? html`<${Badge} kind="plain">Note<//>` : ""}`;
 }
@@ -149,6 +150,10 @@ function DayDialog({ week, dow: asked, onClose, onHours, onChanged }) {
     try { await api("DELETE", `/c/${encodeURIComponent(week.slug)}/entry/${id}`); toastOk("Entry removed"); await onChanged(); }
     catch (e) { toastError(e, "Entry not removed"); }
   };
+  const setKind_ = async (id, k) => {
+    try { await api("POST", `/c/${encodeURIComponent(week.slug)}/entry/${id}/kind`, { kind: k }); toastOk(k === "held" ? "Expense held" : "Expense released"); await onChanged(); }
+    catch (e) { toastError(e, "Entry not changed"); }
+  };
   const saveNotes = async (notes) => {
     try { await api("POST", `/c/${encodeURIComponent(week.slug)}/notes`, { week_start: week.week_start, dow, notes }); toastOk("Note saved"); await onChanged(); }
     catch (e) { toastError(e, "Note not saved"); }
@@ -170,13 +175,13 @@ function DayDialog({ week, dow: asked, onClose, onHours, onChanged }) {
       <//>
       <section><div class="label">Money</div>
         ${d.entries.length ? html`<table class="table wg-money"><tbody>${d.entries.map((e) => html`<tr>
-            <td>${e.label || (e.kind === "paid_in" ? "Payment" : "Expense")}</td>
-            <td class=${`num ${e.kind === "paid_in" ? "wg-pos" : "wg-neg"}`}>${e.kind === "paid_in" ? "+" : "-"}${e.amount}</td>
-            <td class="wg-x">${!locked && html`<button class="btn btn-tertiary btn-sm btn-icon" type="button" aria-label="Remove entry" data-tip="Remove entry" onClick=${() => del(e.id)}>${icon("x")}</button>`}</td>
+            <td>${e.label || (e.kind === "paid_in" ? "Payment" : "Expense")}${e.kind === "held" ? html` <${Badge} kind="plain">Held, not billed<//>` : ""}</td>
+            <td class=${`num ${e.kind === "paid_in" ? "wg-pos" : e.kind === "held" ? "wg-muted" : "wg-neg"}`}>${e.kind === "paid_in" ? "+" : e.kind === "held" ? "" : "-"}${e.amount}</td>
+            <td class="wg-x">${!locked && e.kind !== "paid_in" && html`<button class="btn btn-tertiary btn-sm" type="button" data-tip=${e.kind === "held" ? "Bill this expense" : "Hold: keep it recorded but not billed"} onClick=${() => setKind_(e.id, e.kind === "held" ? "expense" : "held")}>${e.kind === "held" ? "Release" : "Hold"}</button>`}${!locked && html`<button class="btn btn-tertiary btn-sm btn-icon" type="button" aria-label="Remove entry" data-tip="Remove entry" onClick=${() => del(e.id)}>${icon("x")}</button>`}</td>
           </tr>`)}</tbody></table>` : html`<p class="wg-muted">No payments or expenses.</p>`}
         ${!locked && html`<div class="wg-add">
           <span class="select-wrap"><select class="select" value=${kind} onChange=${(e) => setKind(e.target.value)} aria-label="Entry kind">
-            <option value="expense">Expense, you paid</option><option value="paid_in">Paid in</option></select></span>
+            <option value="expense">Expense, you paid</option><option value="held">Held expense, not billed</option><option value="paid_in">Paid in</option></select></span>
           <input class="input num" type="number" step="0.01" min="0" placeholder="£" value=${amt} onInput=${(e) => setAmt(e.target.value)} aria-label="Amount" />
           <input class="input wg-span" placeholder="Label, for example Cloudflare" value=${lbl} onInput=${(e) => setLbl(e.target.value)} aria-label="Label" />
           <${Button} kind="secondary" class="wg-span" busy=${busy} onClick=${add}>Add entry<//>
