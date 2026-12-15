@@ -9,7 +9,7 @@ instance = "gp-core"
 libs = []
 depends = []
 starter = "gseed-app"
-design = "g-design@1.9.0"
+design = "g-design@1.10.0"
 
 [[tool.gcore.connects]]
 to = "g-system"

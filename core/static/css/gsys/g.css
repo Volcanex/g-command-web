@@ -1,4 +1,4 @@
-/* g-design@1.9.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
+/* g-design@1.10.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
 /* g-tokens fonts: Inter (UI), Space Grotesk (display, optional), JetBrains Mono. */
 
 @font-face {
@@ -1885,8 +1885,11 @@ dialog.cmdk {
 
 /* Reduced motion: feedback stays, movement goes. Crossfades, not nothing. */
 @media (prefers-reduced-motion: reduce) {
+  /* A loop runs once: cut to 1 ms and left infinite, it lands on a random phase every frame, which is how the
+     spinner strobed (g-levels subframe-loop, 2026-11-24). With no fill it then rests in its own style. */
   *, *::before, *::after {
     animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
   .enter > * { animation: g-fade 1ms backwards; }
@@ -2175,7 +2178,10 @@ dialog.cmdk {
    nothing but its thumb and its keyboard. */
 .g-slider {
   position: relative;
-  display: block;
+  /* flow-root, not block: the coarse-pointer hit area uses negative margins,
+     which would otherwise collapse through the wrapper, grow it to the hit
+     height and leave the rail at its foot, below the thumb */
+  display: flow-root;
 }
 .g-slider[data-output] { padding-top: 18px; }
 
@@ -2399,11 +2405,14 @@ dialog.cmdk {
 /* ---------------------------------------------------------------- adaptation */
 
 /* 44px hit area on coarse pointers; the negative margins keep the wrapper
-   16px tall, so the rail and thumb do not move. */
+   16px tall, so the rail and thumb do not move. Size it with --slider-hit
+   (e.g. var(--h-4)), not height: the margins and the thumb drop are derived
+   from it, so a 40px target still centres its thumb on the rail. */
 @media (pointer: coarse) {
-  .g-slider input[type="range"] { height: 44px; margin: -14px 0; }
-  .g-slider input[type="range"]::-webkit-slider-runnable-track { height: 44px; }
-  .g-slider input[type="range"]::-webkit-slider-thumb { margin-top: 14px; }
+  .g-slider { --slider-hit: 44px; }
+  .g-slider input[type="range"] { height: var(--slider-hit); margin: calc((16px - var(--slider-hit)) / 2) 0; }
+  .g-slider input[type="range"]::-webkit-slider-runnable-track { height: var(--slider-hit); }
+  .g-slider input[type="range"]::-webkit-slider-thumb { margin-top: calc((var(--slider-hit) - 16px) / 2); }
 }
 
 @media (prefers-reduced-motion: reduce) {

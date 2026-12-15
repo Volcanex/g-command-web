@@ -1,4 +1,4 @@
-/* g-design@1.9.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
+/* g-design@1.10.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
 /* g-icons: generated from packages/g-icons/icons/*.svg. Do not edit. */
 (() => {
   const g = (window.g = window.g || {});
@@ -40,7 +40,10 @@
   };
   try {
     const t = localStorage.getItem("g-theme");
-    if (t && t !== "dark") document.documentElement.setAttribute("data-theme", t);
+    /* a saved choice beats the page default either way: a page whose html says
+       data-theme="light" must still open dark for a reader who picked dark */
+    if (t === "dark") document.documentElement.removeAttribute("data-theme");
+    else if (t) document.documentElement.setAttribute("data-theme", t);
     if (localStorage.getItem("g-density") === "compact")
       document.documentElement.setAttribute("data-density", "compact");
   } catch {}
