@@ -1,4 +1,4 @@
-/* g-design@1.10.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
+/* g-design@1.11.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
 /* g-tokens: generated from @radix-ui/colors by scripts/build-tokens.mjs. Do not edit. */
 
 /* Dark is the default, unconditionally. data-theme="light" opts a tree out;
@@ -927,7 +927,9 @@ a:hover { text-decoration-color: currentColor; }
   font-weight: 500;
   color: var(--text-primary);
 }
-.label .optional { color: var(--text-placeholder); font-weight: 400; }
+/* The hint is text a reader needs, so it takes the secondary text token (AA 4.5:1).
+   The placeholder token is for placeholders and glyphs, held to 3:1 only. */
+.label .optional { color: var(--text-secondary); font-weight: 400; }
 
 .input, .textarea, .select {
   width: 100%;

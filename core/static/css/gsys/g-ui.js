@@ -1,4 +1,4 @@
-/* g-design@1.10.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
+/* g-design@1.11.0, vendored, do not edit. Update: node scripts/vendor.mjs from the g-design repo. */
 /* g-icons: generated from packages/g-icons/icons/*.svg. Do not edit. */
 (() => {
   const g = (window.g = window.g || {});
